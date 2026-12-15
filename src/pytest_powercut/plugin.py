@@ -14,17 +14,35 @@ class Crash(BaseException):
 class Powercut:
     def __init__(self):
         self.steps = []
-        self.crashed_at = None
 
-    def run(self, scenario, crash_at=None):
-        self.steps = []
-        self.crashed_at = None
+    def run(self, scenario, *, setup=None, recover=None, invariants=()):
+        """Crash the scenario at every step and check the invariants each time.
+
+        Before each run the database is emptied and setup() is called. After
+        the crash, recover() runs, then every invariant. The first run has no
+        crash: it finds the steps and checks the invariants hold without one.
+        """
+        failures = []
+        self.steps = self._run_once(setup, scenario, recover, invariants, failures)
+        for index in range(len(self.steps)):
+            self._run_once(setup, scenario, recover, invariants, failures, index)
+        if failures:
+            pytest.fail("\n".join(failures), pytrace=False)
+
+    def _run_once(self, setup, scenario, recover, invariants, failures, crash_at=None):
+        steps = []
+        crashed_at = None
 
         def on_step(label):
-            self.steps.append(label)
-            if len(self.steps) - 1 == crash_at:
-                self.crashed_at = label
+            nonlocal crashed_at
+            steps.append(label)
+            if len(steps) - 1 == crash_at:
+                crashed_at = label
                 raise Crash(label)
+
+        _django_orm.reset()
+        if setup:
+            setup()
 
         try:
             with (
@@ -34,6 +52,21 @@ class Powercut:
                 scenario()
         except Crash:
             pass
+        else:
+            if crashed_at:
+                failures.append(f"crash {crashed_at}: caught by the code under test")
+                return steps
+
+        if recover:
+            recover()
+
+        when = f"crash {crashed_at}" if crashed_at else "no crash"
+        for invariant in invariants:
+            try:
+                invariant()
+            except AssertionError as error:
+                failures.append(f"{when}: {invariant.__name__} failed: {error}")
+        return steps
 
 
 @pytest.fixture
