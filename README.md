@@ -2,7 +2,7 @@
 
 **powercut crashes your code at every step in tests, and proves nothing is lost or done twice.**
 
-> Early: not released yet. The plan is in [PLAN.md](PLAN.md).
+> Early: not released yet. See [Status](#status).
 
 A payout, a checkout or a signup does several steps: save a row, call a provider, save again. If the process dies between two of them, money can go out with no record, or a retry can do it twice. A database rollback can't help, because it only undoes your own database.
 
@@ -16,6 +16,10 @@ def test_disbursement_survives_crashes(powercut):
         invariants=[payout_is_recorded, balance_reduced_once],
     )
 ```
+
+## Status
+
+Early and not released. Planned work for the first release is tracked in the [v0.1 milestone](https://github.com/byabasaija/pytest-powercut/milestone/1). Ideas and bug reports are welcome in [issues](https://github.com/byabasaija/pytest-powercut/issues); see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

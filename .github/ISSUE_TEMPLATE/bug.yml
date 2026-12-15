@@ -1,0 +1,30 @@
+name: Bug report
+description: Something in powercut doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal example
+      description: The smallest test that shows the problem.
+      render: python
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The pytest output, including the powercut report if there is one.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Python, pytest, pytest-powercut, and Django / requests / httpx if used.
+    validations:
+      required: true
