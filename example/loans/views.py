@@ -5,6 +5,12 @@ from loans import services
 
 
 @require_POST
-def disburse(request, loan_id):
+def disburse_naive(request, loan_id):
     services.disburse_naive(loan_id)
+    return JsonResponse({"status": "disbursed"})
+
+
+@require_POST
+def disburse_with_intent(request, loan_id):
+    services.disburse_with_intent(loan_id)
     return JsonResponse({"status": "disbursed"})
