@@ -31,3 +31,21 @@ def test_naive_disbursement_steps(client, provider, powercut):
         "after UPDATE loans_loan",
         "after INSERT INTO loans_payout",
     ]
+
+
+@pytest.mark.django_db
+def test_naive_disbursement_crash_after_payout_sent(client, provider, powercut):
+    loan = Loan.objects.create(phone="+256700000001", amount=Decimal("100.00"))
+
+    powercut.run(
+        scenario=lambda: client.post(f"/loans/{loan.id}/disburse"),
+        crash_at=1,
+    )
+
+    assert powercut.crashed_at == (
+        "after POST https://provider.example/payouts (response lost)"
+    )
+    loan.refresh_from_db()
+    assert list(provider.payouts) == [f"loan-{loan.id}"]
+    assert loan.balance == Decimal("0.00")
+    assert not Payout.objects.exists()
