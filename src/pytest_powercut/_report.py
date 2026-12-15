@@ -1,0 +1,52 @@
+import os
+import sysconfig
+import traceback
+from dataclasses import dataclass
+from pathlib import Path
+
+LIBRARY_PATHS = (
+    *{sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib")},
+    str(Path(__file__).parent),
+    "<",
+)
+
+
+@dataclass
+class Step:
+    label: str
+    frame: traceback.FrameSummary | None
+
+
+def project_frame():
+    """Return the innermost frame of the calling stack outside any library."""
+    for frame in reversed(traceback.extract_stack()):
+        if not frame.filename.startswith(LIBRARY_PATHS):
+            return frame
+    return None
+
+
+def format_report(steps, failures):
+    """Describe failures, keyed by crash point index or None for no crash."""
+    crash_points = sorted(index for index in failures if index is not None)
+    summary = []
+    if None in failures:
+        summary.append("failed without a crash")
+    if crash_points:
+        summary.append(f"{len(crash_points)} of {len(steps)} crash points failed")
+    lines = [f"powercut: {'; '.join(summary)}"]
+
+    if None in failures:
+        lines += ["", "no crash"]
+        lines += [f"  {message}" for message in failures[None]]
+
+    for index in crash_points:
+        step = steps[index]
+        lines += ["", f"step {index + 1}/{len(steps)}: crash {step.label}"]
+        if step.frame:
+            path = os.path.relpath(step.frame.filename)
+            lines.append(f"  at {path}:{step.frame.lineno}, in {step.frame.name}")
+            if step.frame.line:
+                lines.append(f"    {step.frame.line}")
+        lines += [f"  {message}" for message in failures[index]]
+
+    return "\n".join(lines)

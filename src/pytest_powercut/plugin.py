@@ -1,6 +1,7 @@
 import pytest
 
 from pytest_powercut import _django_orm, _requests
+from pytest_powercut._report import Step, format_report, project_frame
 
 
 class Crash(BaseException):
@@ -22,22 +23,20 @@ class Powercut:
         the crash, recover() runs, then every invariant. The first run has no
         crash: it finds the steps and checks the invariants hold without one.
         """
-        failures = []
-        self.steps = self._run_once(setup, scenario, recover, invariants, failures)
-        for index in range(len(self.steps)):
+        failures = {}
+        steps = self._run_once(setup, scenario, recover, invariants, failures)
+        self.steps = [step.label for step in steps]
+        for index in range(len(steps)):
             self._run_once(setup, scenario, recover, invariants, failures, index)
         if failures:
-            pytest.fail("\n".join(failures), pytrace=False)
+            pytest.fail(format_report(steps, failures), pytrace=False)
 
     def _run_once(self, setup, scenario, recover, invariants, failures, crash_at=None):
         steps = []
-        crashed_at = None
 
         def on_step(label):
-            nonlocal crashed_at
-            steps.append(label)
+            steps.append(Step(label, project_frame()))
             if len(steps) - 1 == crash_at:
-                crashed_at = label
                 raise Crash(label)
 
         _django_orm.reset()
@@ -53,19 +52,24 @@ class Powercut:
         except Crash:
             pass
         else:
-            if crashed_at:
-                failures.append(f"crash {crashed_at}: caught by the code under test")
+            if crash_at is not None and len(steps) > crash_at:
+                failures.setdefault(crash_at, []).append(
+                    "the crash was caught by the code under test "
+                    "(for example, by a bare except)"
+                )
                 return steps
 
         if recover:
             recover()
 
-        when = f"crash {crashed_at}" if crashed_at else "no crash"
         for invariant in invariants:
             try:
                 invariant()
             except AssertionError as error:
-                failures.append(f"{when}: {invariant.__name__} failed: {error}")
+                message = str(error).splitlines()[0] if str(error) else "failed"
+                failures.setdefault(crash_at, []).append(
+                    f"{invariant.__name__}: {message}"
+                )
         return steps
 
 
