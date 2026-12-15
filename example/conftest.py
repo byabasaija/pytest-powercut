@@ -7,14 +7,20 @@ from loans.provider import PROVIDER_URL
 
 
 class FakeProvider:
-    """In-memory stand-in for the payment provider."""
+    """In-memory stand-in for the payment provider.
+
+    Like a provider without idempotency keys, it pays every request, even one
+    that repeats a reference.
+    """
 
     def __init__(self):
-        self.payouts = {}
+        self.payouts = []
+
+    def reset(self):
+        self.payouts.clear()
 
     def create_payout(self, request):
-        body = json.loads(request.body)
-        self.payouts[body["reference"]] = body
+        self.payouts.append(json.loads(request.body))
         return (201, {}, json.dumps({"status": "paid"}))
 
 

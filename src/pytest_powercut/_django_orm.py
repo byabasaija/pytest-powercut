@@ -1,8 +1,11 @@
 import re
 from contextlib import ExitStack, contextmanager
 
+import pytest
+
 try:
     from django.conf import settings
+    from django.core.management import call_command
     from django.db import connections
 except ImportError:
     settings = None
@@ -10,11 +13,35 @@ except ImportError:
 WRITE = re.compile(r"\s*(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[\"`]?([\w.]+)", re.I)
 
 
+def _in_use():
+    # Django can be installed in a project whose tests don't configure it.
+    return settings is not None and settings.configured
+
+
+def reset():
+    """Empty every database, resetting ID sequences."""
+    if not _in_use():
+        return
+    for connection in connections.all():
+        if connection.in_atomic_block:
+            pytest.fail(
+                "powercut needs real commits: mark the test with "
+                "@pytest.mark.django_db(transaction=True)",
+                pytrace=False,
+            )
+        call_command(
+            "flush",
+            database=connection.alias,
+            interactive=False,
+            verbosity=0,
+            inhibit_post_migrate=True,
+        )
+
+
 @contextmanager
 def watch_writes(on_step):
     """Call on_step(label) after each INSERT, UPDATE or DELETE."""
-    # Django can be installed in a project whose tests don't configure it.
-    if settings is None or not settings.configured:
+    if not _in_use():
         yield
         return
 
