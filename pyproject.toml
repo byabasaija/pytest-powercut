@@ -1,0 +1,29 @@
+[project]
+name = "pytest-powercut"
+version = "0.1.0.dev0"
+description = "Crashes your code at every step in tests, and proves nothing is lost or done twice"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["pytest>=8"]
+classifiers = [
+    "Framework :: Pytest",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Repository = "https://github.com/byabasaija/pytest-powercut"
+Issues = "https://github.com/byabasaija/pytest-powercut/issues"
+
+[project.entry-points.pytest11]
+powercut = "pytest_powercut.plugin"
+
+[dependency-groups]
+dev = ["ruff"]
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
