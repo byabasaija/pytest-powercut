@@ -19,7 +19,13 @@ Issues = "https://github.com/byabasaija/pytest-powercut/issues"
 powercut = "pytest_powercut.plugin"
 
 [dependency-groups]
-dev = ["ruff"]
+dev = [
+    "django>=5.2.20",
+    "pytest-django>=4.14.0",
+    "requests>=2.34.2",
+    "responses>=0.26.3",
+    "ruff",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14"]
@@ -27,3 +33,9 @@ build-backend = "uv_build"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pytest_powercut", "loans"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
