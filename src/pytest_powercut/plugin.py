@@ -1,9 +1,16 @@
 import pytest
 
+from pytest_powercut import _django_orm
+
 
 class Powercut:
+    def __init__(self):
+        self.steps = []
+
     def run(self, scenario):
-        scenario()
+        self.steps = []
+        with _django_orm.watch_writes(self.steps.append):
+            scenario()
 
 
 @pytest.fixture

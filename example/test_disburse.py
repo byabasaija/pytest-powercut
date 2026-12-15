@@ -17,3 +17,15 @@ def test_naive_disbursement_pays_and_records(client, provider):
     assert loan.disbursed
     assert Payout.objects.get().reference == f"loan-{loan.id}"
     assert list(provider.payouts) == [f"loan-{loan.id}"]
+
+
+@pytest.mark.django_db
+def test_naive_disbursement_steps(client, provider, powercut):
+    loan = Loan.objects.create(phone="+256700000001", amount=Decimal("100.00"))
+
+    powercut.run(scenario=lambda: client.post(f"/loans/{loan.id}/disburse"))
+
+    assert powercut.steps == [
+        "after UPDATE loans_loan",
+        "after INSERT INTO loans_payout",
+    ]
