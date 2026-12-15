@@ -1,6 +1,6 @@
 import pytest
 
-from pytest_powercut import _django_orm
+from pytest_powercut import _django_orm, _requests
 
 
 class Powercut:
@@ -9,7 +9,10 @@ class Powercut:
 
     def run(self, scenario):
         self.steps = []
-        with _django_orm.watch_writes(self.steps.append):
+        with (
+            _django_orm.watch_writes(self.steps.append),
+            _requests.watch_calls(self.steps.append),
+        ):
             scenario()
 
 
