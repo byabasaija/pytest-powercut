@@ -1,0 +1,19 @@
+from decimal import Decimal
+
+import pytest
+
+from loans.models import Loan, Payout
+
+
+@pytest.mark.django_db
+def test_naive_disbursement_pays_and_records(client, provider):
+    loan = Loan.objects.create(phone="+256700000001", amount=Decimal("100.00"))
+
+    response = client.post(f"/loans/{loan.id}/disburse")
+
+    assert response.status_code == 200
+    loan.refresh_from_db()
+    assert loan.balance == Decimal("100.00")
+    assert loan.disbursed
+    assert Payout.objects.get().reference == f"loan-{loan.id}"
+    assert list(provider.payouts) == [f"loan-{loan.id}"]
