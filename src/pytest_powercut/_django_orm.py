@@ -11,8 +11,8 @@ WRITE = re.compile(r"\s*(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[\"`]?([\w.]+)", 
 
 
 @contextmanager
-def watch_writes(on_write):
-    """Call on_write(label) after each INSERT, UPDATE or DELETE."""
+def watch_writes(on_step):
+    """Call on_step(label) after each INSERT, UPDATE or DELETE."""
     # Django can be installed in a project whose tests don't configure it.
     if settings is None or not settings.configured:
         yield
@@ -23,7 +23,7 @@ def watch_writes(on_write):
         match = WRITE.match(sql)
         if match:
             statement = " ".join(match[1].split()).upper()
-            on_write(f"after {statement} {match[2]}")
+            on_step(f"after {statement} {match[2]}")
         return result
 
     with ExitStack() as stack:

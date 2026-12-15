@@ -26,6 +26,8 @@ def test_naive_disbursement_steps(client, provider, powercut):
     powercut.run(scenario=lambda: client.post(f"/loans/{loan.id}/disburse"))
 
     assert powercut.steps == [
+        "before POST https://provider.example/payouts",
+        "after POST https://provider.example/payouts (response lost)",
         "after UPDATE loans_loan",
         "after INSERT INTO loans_payout",
     ]
