@@ -211,6 +211,30 @@ def test_crash_rolls_back_an_open_transaction(example):
     )
 
 
+def test_reset_keeps_content_types_and_permissions(example):
+    example.makepyfile(
+        test_framework_tables="""
+        import pytest
+        from django.contrib.auth.models import Permission
+        from django.contrib.contenttypes.models import ContentType
+
+        from loans.models import Loan
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_framework_tables(powercut):
+            def scenario():
+                ContentType.objects.get_for_model(Loan)
+                Permission.objects.get(codename="add_loan")
+
+            powercut.run(scenario=scenario)
+
+            assert powercut.steps == []
+        """
+    )
+    example.runpytest_subprocess("test_framework_tables.py").assert_outcomes(passed=1)
+
+
 def test_requires_a_transactional_test(example):
     example.makepyfile(
         test_guard="""

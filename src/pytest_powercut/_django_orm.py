@@ -19,7 +19,11 @@ def _in_use():
 
 
 def reset():
-    """Empty every database, resetting ID sequences."""
+    """Empty every database as Django's transactional tests do.
+
+    ID sequences are reset, and post_migrate handlers recreate rows such as
+    content types and permissions.
+    """
     if not _in_use():
         return
     for connection in connections.all():
@@ -34,7 +38,6 @@ def reset():
             database=connection.alias,
             interactive=False,
             verbosity=0,
-            inhibit_post_migrate=True,
         )
 
 
