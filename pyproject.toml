@@ -21,6 +21,7 @@ powercut = "pytest_powercut.plugin"
 [dependency-groups]
 dev = [
     "django>=5.2.20",
+    "httpx>=0.29.0",
     "pytest-django>=4.14.0",
     "requests>=2.34.2",
     "responses>=0.26.3",

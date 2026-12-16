@@ -372,3 +372,45 @@ def test_passes_with_a_warning_when_refused_calls_do_not_matter(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1, warnings=2)
+
+
+def test_records_and_refuses_httpx_calls(project):
+    project.makepyfile(
+        """
+        import httpx
+
+        URL = "https://provider.test/orders"
+
+
+        def test_order(powercut):
+            received = []
+
+            def handle(request):
+                received[-1].append(request.method)
+                return httpx.Response(201)
+
+            def scenario():
+                with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+                    try:
+                        client.post(URL)
+                    finally:
+                        client.delete(URL)
+
+            powercut.run(setup=lambda: received.append([]), scenario=scenario)
+
+            assert powercut.steps == [
+                f"before POST {URL}",
+                f"after POST {URL} (response lost)",
+                f"before DELETE {URL}",
+                f"after DELETE {URL} (response lost)",
+            ]
+            assert received == [
+                ["POST", "DELETE"],
+                [],
+                ["POST"],
+                ["POST"],
+                ["POST", "DELETE"],
+            ]
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1, warnings=2)
