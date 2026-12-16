@@ -129,6 +129,33 @@ def test_steps_follow_the_order_of_writes_and_calls(example):
     example.runpytest_subprocess("test_steps.py").assert_outcomes(passed=2)
 
 
+def test_inserts_that_ignore_conflicts_are_steps(example):
+    example.makepyfile(
+        test_bulk="""
+        import pytest
+
+        from loans.models import Loan, Payout
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_bulk(powercut):
+            def setup():
+                Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+            def scenario():
+                Payout.objects.bulk_create(
+                    [Payout(loan_id=1, reference="p-1", amount=100)],
+                    ignore_conflicts=True,
+                )
+
+            powercut.run(setup=setup, scenario=scenario)
+
+            assert powercut.steps == ["after INSERT INTO loans_payout"]
+        """
+    )
+    example.runpytest_subprocess("test_bulk.py").assert_outcomes(passed=1)
+
+
 def test_each_run_starts_from_an_empty_database(example):
     example.makepyfile(
         test_reset="""

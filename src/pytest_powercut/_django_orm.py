@@ -10,7 +10,23 @@ try:
 except ImportError:
     settings = None
 
-WRITE = re.compile(r"\s*(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+[\"`]?([\w.]+)", re.I)
+# INSERT also matches SQLite's "INSERT OR IGNORE INTO" and MySQL's
+# "INSERT IGNORE INTO", which Django emits for bulk_create(ignore_conflicts=True).
+WRITE = re.compile(
+    r"\s*(?:(INSERT)\s+(?:OR\s+\w+\s+|IGNORE\s+)?INTO|(UPDATE)|(DELETE)\s+FROM)"
+    r"\s+[\"`]?([\w.]+)",
+    re.I,
+)
+
+
+def write_effect(sql):
+    """Describe a write as, for example, "INSERT INTO table", or return None."""
+    match = WRITE.match(sql)
+    if not match:
+        return None
+    insert, update, delete, table = match.groups()
+    statement = "INSERT INTO" if insert else "UPDATE" if update else "DELETE FROM"
+    return f"{statement} {table}"
 
 
 def _in_use():
@@ -51,10 +67,9 @@ def watch_writes(before_effect, on_step):
         return
 
     def wrapper(execute, sql, params, many, context):
-        match = WRITE.match(sql)
-        if not match:
+        effect = write_effect(sql)
+        if effect is None:
             return execute(sql, params, many, context)
-        effect = f"{' '.join(match[1].split()).upper()} {match[2]}"
         before_effect(effect)
         result = execute(sql, params, many, context)
         on_step(f"after {effect}")
