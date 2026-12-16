@@ -1,18 +1,33 @@
 [project]
 name = "pytest-powercut"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Crashes your code at every step in tests, and proves nothing is lost or done twice"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "byabasaija" }]
 requires-python = ">=3.11"
 dependencies = ["pytest>=8"]
+keywords = ["pytest", "testing", "crash", "fault injection", "django", "idempotency"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Django",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.1",
     "Framework :: Pytest",
-    "Programming Language :: Python :: 3",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Testing",
 ]
 
 [project.urls]
 Repository = "https://github.com/byabasaija/pytest-powercut"
+Changelog = "https://github.com/byabasaija/pytest-powercut/blob/main/CHANGELOG.md"
 Issues = "https://github.com/byabasaija/pytest-powercut/issues"
 
 [project.entry-points.pytest11]

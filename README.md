@@ -8,7 +8,7 @@ A payout, a checkout or a signup takes several steps: save a row, call a provide
 
 powercut is a pytest plugin. It finds every step your code takes, crashes at each one in turn, runs your recovery, and checks the rules you give it.
 
-> **Status:** pre-release. Work towards 0.1 is tracked in the [v0.1 milestone](https://github.com/byabasaija/pytest-powercut/milestone/1).
+> **Status:** alpha. The API may change before 1.0.
 
 ## Example
 
@@ -76,7 +76,7 @@ Recording the payout as pending before executing it, and reconciling pending pay
 ## Installation
 
 ```sh
-pip install git+https://github.com/byabasaija/pytest-powercut
+pip install pytest-powercut
 ```
 
 Requires Python 3.11+ and pytest 8+. powercut has no other dependencies; it hooks into Django 5.2+, `requests` and `httpx` when they are installed.
