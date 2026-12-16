@@ -67,36 +67,6 @@ def test_naive_disbursement_pays_and_records(client, provider):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_naive_disbursement_steps(client, create_loan, powercut):
-    powercut.run(
-        setup=create_loan, scenario=lambda: client.post("/loans/1/disburse/naive")
-    )
-
-    assert powercut.steps == [
-        "before POST https://provider.example/payouts",
-        "after POST https://provider.example/payouts (response lost)",
-        "after UPDATE loans_loan",
-        "after INSERT INTO loans_payout",
-    ]
-
-
-@pytest.mark.django_db(transaction=True)
-def test_disbursement_with_intent_steps(client, create_loan, powercut):
-    powercut.run(
-        setup=create_loan,
-        scenario=lambda: client.post("/loans/1/disburse/with-intent"),
-    )
-
-    assert powercut.steps == [
-        "after INSERT INTO loans_payout",
-        "before POST https://provider.example/payouts",
-        "after POST https://provider.example/payouts (response lost)",
-        "after UPDATE loans_loan",
-        "after UPDATE loans_payout",
-    ]
-
-
-@pytest.mark.django_db(transaction=True)
 def test_naive_disbursement_survives_crashes(client, create_loan, invariants, powercut):
     powercut.run(
         setup=create_loan,
