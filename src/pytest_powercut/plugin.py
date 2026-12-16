@@ -48,6 +48,9 @@ class Powercut:
         def fail(message):
             failures.setdefault(crash_at, []).append(message)
 
+        def before_effect(effect):
+            pass
+
         def on_step(label):
             steps.append(Step(label, project_frame()))
             if len(steps) - 1 == crash_at:
@@ -60,8 +63,8 @@ class Powercut:
         crashed = False
         try:
             with (
-                _django_orm.watch_writes(on_step),
-                _requests.watch_calls(on_step),
+                _django_orm.watch_writes(before_effect, on_step),
+                _requests.watch_calls(before_effect, on_step),
             ):
                 scenario()
         except Crash:
