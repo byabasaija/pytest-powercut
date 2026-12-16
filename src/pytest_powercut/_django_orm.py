@@ -6,7 +6,7 @@ import pytest
 try:
     from django.conf import settings
     from django.core.management import call_command
-    from django.db import connections
+    from django.db import DEFAULT_DB_ALIAS, connections
 except ImportError:
     settings = None
 
@@ -34,48 +34,66 @@ def _in_use():
     return settings is not None and settings.configured
 
 
-def reset():
-    """Empty every database as Django's transactional tests do.
+def allowed_databases(node):
+    """Return the aliases of the databases a test may use.
+
+    Follows pytest-django: `default` unless the django_db marker names other
+    databases, or "__all__" for every one.
+    """
+    if not _in_use():
+        return []
+    marker = node.get_closest_marker("django_db")
+    databases = _marker_databases(*marker.args, **marker.kwargs) if marker else None
+    if databases is None:
+        return [DEFAULT_DB_ALIAS]
+    if databases == "__all__":
+        return list(connections)
+    return list(databases)
+
+
+def _marker_databases(transaction=False, reset_sequences=False, databases=None, **_):
+    """Read `databases` from django_db marker arguments, positional or not."""
+    return databases
+
+
+def reset(databases):
+    """Empty the databases as Django's transactional tests do.
 
     ID sequences are reset, and post_migrate handlers recreate rows such as
     content types and permissions.
     """
-    if not _in_use():
-        return
-    for connection in connections.all():
-        if connection.in_atomic_block:
+    for alias in databases:
+        if connections[alias].in_atomic_block:
             pytest.fail(
                 "powercut needs real commits: mark the test with "
                 "@pytest.mark.django_db(transaction=True)",
                 pytrace=False,
             )
-        call_command(
-            "flush",
-            database=connection.alias,
-            interactive=False,
-            verbosity=0,
-        )
+        call_command("flush", database=alias, interactive=False, verbosity=0)
 
 
 @contextmanager
-def watch_writes(before_effect, on_step):
+def watch_writes(databases, before_effect, on_step):
     """Around each INSERT, UPDATE or DELETE, call before_effect(effect) before
     it runs and on_step(label) after it.
     """
-    if not _in_use():
-        yield
-        return
 
-    def wrapper(execute, sql, params, many, context):
-        effect = write_effect(sql)
-        if effect is None:
-            return execute(sql, params, many, context)
-        before_effect(effect)
-        result = execute(sql, params, many, context)
-        on_step(f"after {effect}")
-        return result
+    def wrapper_for(alias):
+        suffix = "" if alias == DEFAULT_DB_ALIAS else f" on {alias}"
+
+        def wrapper(execute, sql, params, many, context):
+            effect = write_effect(sql)
+            if effect is None:
+                return execute(sql, params, many, context)
+            effect += suffix
+            before_effect(effect)
+            result = execute(sql, params, many, context)
+            on_step(f"after {effect}")
+            return result
+
+        return wrapper
 
     with ExitStack() as stack:
-        for connection in connections.all():
-            stack.enter_context(connection.execute_wrapper(wrapper))
+        for alias in databases:
+            stack.enter_context(connections[alias].execute_wrapper(wrapper_for(alias)))
         yield
