@@ -1,0 +1,241 @@
+import pytest
+
+CONFTEST = """
+    import pytest
+    import requests
+    import responses
+
+    URL = "https://provider.test/charges"
+
+
+    @pytest.fixture
+    def provider():
+        with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+            mock.post(URL, json={"status": "succeeded"})
+            mock.get(URL, json=[])
+            yield mock
+
+
+    @pytest.fixture
+    def ledger():
+        return []
+
+
+    @pytest.fixture
+    def setup(provider, ledger):
+        def setup():
+            provider.calls.reset()
+            ledger.clear()
+
+        return setup
+
+
+    @pytest.fixture
+    def charge(ledger):
+        def charge():
+            requests.post(URL)
+            ledger.append("charge")
+
+        return charge
+
+
+    @pytest.fixture
+    def charges_are_recorded(provider, ledger):
+        def charges_are_recorded():
+            charged = len(provider.calls)
+            assert charged == len(ledger), f"charged {charged}, recorded {len(ledger)}"
+
+        return charges_are_recorded
+"""
+
+
+@pytest.fixture
+def project(pytester):
+    pytester.makeconftest(CONFTEST)
+    return pytester
+
+
+def test_steps_are_recorded_in_order(project):
+    project.makepyfile(
+        """
+        import requests
+
+        from conftest import URL
+
+
+        def test_steps(powercut, provider):
+            def scenario():
+                requests.post(URL)
+                requests.get(URL)
+
+            powercut.run(scenario=scenario)
+
+            assert powercut.steps == [
+                f"before POST {URL}",
+                f"after POST {URL} (response lost)",
+                f"before GET {URL}",
+                f"after GET {URL} (response lost)",
+            ]
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+
+
+def test_runs_without_a_crash_then_once_per_step(project):
+    project.makepyfile(
+        """
+        import requests
+
+        from conftest import URL
+
+
+        def test_runs(powercut, provider):
+            calls = []
+
+            def scenario():
+                calls.append("scenario")
+                requests.post(URL)
+
+            powercut.run(
+                setup=lambda: calls.append("setup"),
+                scenario=scenario,
+                recover=lambda: calls.append("recover"),
+            )
+
+            assert calls == ["setup", "scenario", "recover"] * 3
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+
+
+def test_passes_when_invariants_hold_at_every_crash_point(project):
+    project.makepyfile(
+        """
+        def test_charge(powercut, provider, setup, charge):
+            def charged_at_most_once():
+                assert len(provider.calls) <= 1
+
+            powercut.run(
+                setup=setup, scenario=charge, invariants=[charged_at_most_once]
+            )
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+
+
+def test_report_groups_violations_by_crash_point(project):
+    project.makepyfile(
+        """
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            powercut.run(
+                setup=setup, scenario=charge, invariants=[charges_are_recorded]
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 1 of 2 crash points failed",
+            "",
+            "step 2/2: crash after POST https://provider.test/charges (response lost)",
+            "  at conftest.py:*, in charge",
+            "    requests.post(URL)",
+            "  charges_are_recorded: charged 1, recorded 0",
+        ],
+        consecutive=True,
+    )
+    result.stdout.no_fnmatch_line("step 1/2*")
+
+
+def test_reports_violations_without_a_crash(project):
+    project.makepyfile(
+        """
+        def test_nothing(powercut):
+            def always_violated():
+                assert 1 == 2
+
+            powercut.run(scenario=lambda: None, invariants=[always_violated])
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: failed without a crash",
+            "",
+            "no crash",
+            "  always_violated: assert 1 == 2",
+        ],
+        consecutive=True,
+    )
+
+
+def test_crash_is_not_caught_by_except_exception(project):
+    project.makepyfile(
+        """
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            def scenario():
+                try:
+                    charge()
+                except Exception:
+                    pass
+
+            powercut.run(
+                setup=setup, scenario=scenario, invariants=[charges_are_recorded]
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["  charges_are_recorded: charged 1, recorded 0"])
+    result.stdout.no_fnmatch_line("*caught by the code under test*")
+
+
+def test_reports_a_crash_caught_by_the_code_under_test(project):
+    project.makepyfile(
+        """
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            def scenario():
+                try:
+                    charge()
+                except BaseException:
+                    pass
+
+            powercut.run(
+                setup=setup, scenario=scenario, invariants=[charges_are_recorded]
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 2 of 2 crash points failed",
+            "*",
+            "step 1/2: crash before POST https://provider.test/charges",
+            "*",
+            "  the crash was caught by the code under test*",
+        ]
+    )
+
+
+def test_error_in_an_invariant_is_not_reported_as_a_violation(project):
+    project.makepyfile(
+        """
+        def test_charge(powercut):
+            def broken():
+                raise ZeroDivisionError
+
+            powercut.run(scenario=lambda: None, invariants=[broken])
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*ZeroDivisionError*"])
+    result.stdout.no_fnmatch_line("powercut:*")
