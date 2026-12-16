@@ -26,13 +26,27 @@ class Powercut:
         failures = {}
         steps = self._run_once(setup, scenario, recover, invariants, failures)
         self.steps = [step.label for step in steps]
-        for index in range(len(steps)):
-            self._run_once(setup, scenario, recover, invariants, failures, index)
+        for index, step in enumerate(steps):
+            self._run_once(
+                setup, scenario, recover, invariants, failures, index, step.label
+            )
         if failures:
             pytest.fail(format_report(steps, failures), pytrace=False)
 
-    def _run_once(self, setup, scenario, recover, invariants, failures, crash_at=None):
+    def _run_once(
+        self,
+        setup,
+        scenario,
+        recover,
+        invariants,
+        failures,
+        crash_at=None,
+        expected=None,
+    ):
         steps = []
+
+        def fail(message):
+            failures.setdefault(crash_at, []).append(message)
 
         def on_step(label):
             steps.append(Step(label, project_frame()))
@@ -43,6 +57,7 @@ class Powercut:
         if setup:
             setup()
 
+        crashed = False
         try:
             with (
                 _django_orm.watch_writes(on_step),
@@ -50,13 +65,12 @@ class Powercut:
             ):
                 scenario()
         except Crash:
-            pass
-        else:
-            if crash_at is not None and len(steps) > crash_at:
-                failures.setdefault(crash_at, []).append(
-                    "the crash was caught by the code under test "
-                    "(for example, by a bare except)"
-                )
+            crashed = True
+
+        if crash_at is not None:
+            problem = _unusable_crash_run(steps, crash_at, expected, crashed)
+            if problem:
+                fail(problem)
                 return steps
 
         if recover:
@@ -67,10 +81,26 @@ class Powercut:
                 invariant()
             except AssertionError as error:
                 message = str(error).splitlines()[0] if str(error) else "failed"
-                failures.setdefault(crash_at, []).append(
-                    f"{invariant.__name__}: {message}"
-                )
+                fail(f"{invariant.__name__}: {message}")
         return steps
+
+
+def _unusable_crash_run(steps, crash_at, expected, crashed):
+    """Explain why a crash run cannot be checked, or return None if it can."""
+    if len(steps) <= crash_at:
+        count = f"{len(steps)} step{'' if len(steps) == 1 else 's'}"
+        return f"not reached: this run took a different path and ended after {count}"
+    if steps[crash_at].label != expected:
+        return (
+            "not reached: this run took a different path and reached "
+            f'"{steps[crash_at].label}" instead'
+        )
+    if not crashed:
+        return (
+            "the crash was caught by the code under test "
+            "(for example, by a bare except)"
+        )
+    return None
 
 
 @pytest.fixture
