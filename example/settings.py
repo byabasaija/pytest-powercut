@@ -1,5 +1,5 @@
 SECRET_KEY = "example-only"
-INSTALLED_APPS = ["loans"]
+INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "loans"]
 DATABASES = {
     "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": "example.sqlite3"}
 }
