@@ -1,7 +1,14 @@
+import warnings
+
 import pytest
 
 from pytest_powercut import _django_orm, _requests
-from pytest_powercut._report import Step, format_report, project_frame
+from pytest_powercut._report import (
+    Step,
+    format_location,
+    format_report,
+    project_frame,
+)
 
 
 class Crash(BaseException):
@@ -10,6 +17,10 @@ class Crash(BaseException):
     It derives from BaseException so that `except Exception` in application
     code cannot catch it, just as no handler runs when a process is killed.
     """
+
+
+class PowercutWarning(UserWarning):
+    """Code under test tried a write or HTTP call after a crash."""
 
 
 class Powercut:
@@ -22,64 +33,89 @@ class Powercut:
         Before each run the database is emptied and setup() is called. After
         the crash, recover() runs, then every invariant. The first run has no
         crash: it finds the steps and checks the invariants hold without one.
+
+        Writes and HTTP calls attempted after the crash, such as in finally
+        blocks, are refused, since on a real crash no further code runs.
         """
-        failures = {}
-        steps = self._run_once(setup, scenario, recover, invariants, failures)
+        runs = _Runs(setup, scenario, recover, invariants)
+        steps = runs.run_once()
         self.steps = [step.label for step in steps]
         for index, step in enumerate(steps):
-            self._run_once(
-                setup, scenario, recover, invariants, failures, index, step.label
-            )
-        if failures:
-            pytest.fail(format_report(steps, failures), pytrace=False)
+            runs.run_once(index, step.label)
 
-    def _run_once(
-        self,
-        setup,
-        scenario,
-        recover,
-        invariants,
-        failures,
-        crash_at=None,
-        expected=None,
-    ):
+        for index, attempts in runs.refused.items():
+            if index in runs.failures:
+                runs.failures[index][:0] = attempts
+                continue
+            for attempt in attempts:
+                warnings.warn(
+                    f"crash {steps[index].label}: {attempt}; "
+                    "on a real crash this code never runs",
+                    PowercutWarning,
+                    stacklevel=2,
+                )
+
+        if runs.failures:
+            pytest.fail(format_report(steps, runs.failures), pytrace=False)
+
+
+class _Runs:
+    """The runs of one scenario and what they found, by crash point index."""
+
+    def __init__(self, setup, scenario, recover, invariants):
+        self.setup = setup
+        self.scenario = scenario
+        self.recover = recover
+        self.invariants = invariants
+        self.failures = {}
+        self.refused = {}
+
+    def run_once(self, crash_at=None, expected=None):
         steps = []
+        crashed = False
 
         def fail(message):
-            failures.setdefault(crash_at, []).append(message)
+            self.failures.setdefault(crash_at, []).append(message)
 
         def before_effect(effect):
-            pass
+            if crashed:
+                self.refused.setdefault(crash_at, []).append(
+                    f"refused after the crash: {effect} "
+                    f"at {format_location(project_frame())}"
+                )
+                raise Crash(effect)
 
         def on_step(label):
+            nonlocal crashed
             steps.append(Step(label, project_frame()))
             if len(steps) - 1 == crash_at:
+                crashed = True
                 raise Crash(label)
 
         _django_orm.reset()
-        if setup:
-            setup()
+        if self.setup:
+            self.setup()
 
-        crashed = False
+        unwound = False
         try:
             with (
                 _django_orm.watch_writes(before_effect, on_step),
                 _requests.watch_calls(before_effect, on_step),
             ):
-                scenario()
+                self.scenario()
         except Crash:
-            crashed = True
+            unwound = True
 
         if crash_at is not None:
-            problem = _unusable_crash_run(steps, crash_at, expected, crashed)
+            problem = _unusable_crash_run(steps, crash_at, expected, unwound)
             if problem:
                 fail(problem)
                 return steps
 
-        if recover:
-            recover()
+        if self.recover:
+            self.recover()
 
-        for invariant in invariants:
+        for invariant in self.invariants:
             try:
                 invariant()
             except AssertionError as error:
@@ -88,7 +124,7 @@ class Powercut:
         return steps
 
 
-def _unusable_crash_run(steps, crash_at, expected, crashed):
+def _unusable_crash_run(steps, crash_at, expected, unwound):
     """Explain why a crash run cannot be checked, or return None if it can."""
     if len(steps) <= crash_at:
         count = f"{len(steps)} step{'' if len(steps) == 1 else 's'}"
@@ -98,7 +134,7 @@ def _unusable_crash_run(steps, crash_at, expected, crashed):
             "not reached: this run took a different path and reached "
             f'"{steps[crash_at].label}" instead'
         )
-    if not crashed:
+    if not unwound:
         return (
             "the crash was caught by the code under test "
             "(for example, by a bare except)"

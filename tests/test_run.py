@@ -307,3 +307,68 @@ def test_reports_crash_points_where_a_run_reaches_another_step(project):
             ' https://provider.test/charges" instead',
         ]
     )
+
+
+def test_refuses_calls_after_the_crash_and_reports_them(project):
+    project.makepyfile(
+        test_cleanup="""
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            def scenario():
+                try:
+                    charge()
+                finally:
+                    requests.get(URL)
+
+            powercut.run(
+                setup=setup, scenario=scenario, invariants=[charges_are_recorded]
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1, warnings=1)
+    result.stdout.fnmatch_lines(
+        [
+            "step 2/4: crash after POST https://provider.test/charges (response lost)",
+            "  at conftest.py:*, in charge",
+            "    requests.post(URL)",
+            "  refused after the crash: GET https://provider.test/charges "
+            "at test_cleanup.py:*, in scenario",
+            "  charges_are_recorded: charged 1, recorded 0",
+        ],
+        consecutive=True,
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "*PowercutWarning: crash before POST https://provider.test/charges: "
+            "refused after the crash: GET https://provider.test/charges "
+            "at test_cleanup.py:*, in scenario; "
+            "on a real crash this code never runs",
+        ]
+    )
+
+
+def test_passes_with_a_warning_when_refused_calls_do_not_matter(project):
+    project.makepyfile(
+        """
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, provider):
+            def scenario():
+                try:
+                    requests.post(URL)
+                finally:
+                    requests.get(URL)
+
+            powercut.run(scenario=scenario)
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1, warnings=2)
