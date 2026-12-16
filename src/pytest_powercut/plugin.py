@@ -5,6 +5,7 @@ import pytest
 from pytest_powercut import _django_orm, _httpx, _requests
 from pytest_powercut._report import (
     Step,
+    format_exception,
     format_location,
     format_report,
     project_frame,
@@ -20,7 +21,7 @@ class Crash(BaseException):
 
 
 class PowercutWarning(UserWarning):
-    """Code under test tried a write or HTTP call after a crash."""
+    """Code under test ran after a crash, which a real crash would prevent."""
 
 
 class Powercut:
@@ -36,7 +37,8 @@ class Powercut:
         crash: it finds the steps and checks the invariants hold without one.
 
         Writes and HTTP calls attempted after the crash, such as in finally
-        blocks, are refused, since on a real crash no further code runs.
+        blocks, are refused, since on a real crash no further code runs. An
+        exception that replaces the crash counts as the crash.
         """
         runs = _Runs(self.databases, setup, scenario, recover, invariants)
         steps = runs.run_once()
@@ -44,13 +46,13 @@ class Powercut:
         for index, step in enumerate(steps):
             runs.run_once(index, step.label)
 
-        for index, attempts in runs.refused.items():
+        for index, events in runs.after_crash.items():
             if index in runs.failures:
-                runs.failures[index][:0] = attempts
+                runs.failures[index][:0] = events
                 continue
-            for attempt in attempts:
+            for event in events:
                 warnings.warn(
-                    f"crash {steps[index].label}: {attempt}; "
+                    f"crash {steps[index].label}: {event}; "
                     "on a real crash this code never runs",
                     PowercutWarning,
                     stacklevel=2,
@@ -70,7 +72,7 @@ class _Runs:
         self.recover = recover
         self.invariants = invariants
         self.failures = {}
-        self.refused = {}
+        self.after_crash = {}
 
     def run_once(self, crash_at=None, expected=None):
         steps = []
@@ -81,7 +83,7 @@ class _Runs:
 
         def before_effect(effect):
             if crashed:
-                self.refused.setdefault(crash_at, []).append(
+                self.after_crash.setdefault(crash_at, []).append(
                     f"refused after the crash: {effect} "
                     f"at {format_location(project_frame())}"
                 )
@@ -108,6 +110,16 @@ class _Runs:
                 self.scenario()
         except Crash:
             unwound = True
+        except Exception as error:
+            if crash_at is None:
+                raise
+            if not crashed:
+                fail(f"scenario raised {format_exception(error)}")
+                return steps
+            unwound = True
+            self.after_crash.setdefault(crash_at, []).append(
+                f"the crash was turned into {format_exception(error)}"
+            )
 
         if crash_at is not None:
             problem = _unusable_crash_run(steps, crash_at, expected, unwound)
@@ -116,7 +128,11 @@ class _Runs:
                 return steps
 
         if self.recover:
-            self.recover()
+            try:
+                self.recover()
+            except Exception as error:
+                fail(f"recover raised {format_exception(error)}")
+                return steps
 
         for invariant in self.invariants:
             try:
