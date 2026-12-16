@@ -442,3 +442,114 @@ def test_values_generated_per_run_do_not_change_the_path(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1)
+
+
+def test_reports_an_error_in_recovery_and_checks_the_next_crash_point(project):
+    project.makepyfile(
+        test_recover="""
+        def test_charge(powercut, provider, setup, charge, charges_are_recorded):
+            def recover():
+                if not provider.calls:
+                    raise LookupError("no charge to reconcile")
+
+            powercut.run(
+                setup=setup,
+                scenario=charge,
+                recover=recover,
+                invariants=[charges_are_recorded],
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 2 of 2 crash points failed",
+            "",
+            "step 1/2: crash before POST https://provider.test/charges",
+            "*",
+            "*",
+            "  recover raised LookupError: no charge to reconcile "
+            "at test_recover.py:*, in recover",
+            "",
+            "step 2/2: crash after POST https://provider.test/charges (response lost)",
+            "*",
+            "*",
+            "  charges_are_recorded: charged 1, recorded 0",
+        ],
+        consecutive=True,
+    )
+
+
+def test_an_exception_that_replaces_the_crash_counts_as_the_crash(project):
+    project.makepyfile(
+        test_replace="""
+        class PaymentError(Exception):
+            pass
+
+
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            def scenario():
+                try:
+                    charge()
+                except BaseException as error:
+                    raise PaymentError("charge failed") from error
+
+            powercut.run(
+                setup=setup, scenario=scenario, invariants=[charges_are_recorded]
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1, warnings=1)
+    result.stdout.fnmatch_lines(
+        [
+            "step 2/2: crash after POST https://provider.test/charges (response lost)",
+            "*",
+            "*",
+            "  the crash was turned into PaymentError: charge failed "
+            "at test_replace.py:*, in scenario",
+            "  charges_are_recorded: charged 1, recorded 0",
+        ],
+        consecutive=True,
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "*PowercutWarning: crash before POST https://provider.test/charges: "
+            "the crash was turned into PaymentError: charge failed "
+            "at test_replace.py:*, in scenario; "
+            "on a real crash this code never runs",
+        ]
+    )
+
+
+def test_reports_an_error_in_the_scenario_before_the_crash_point(project):
+    project.makepyfile(
+        test_raise="""
+        def test_charge(powercut, setup, charge):
+            runs = []
+
+            def scenario():
+                runs.append(None)
+                if len(runs) == 3:
+                    raise ValueError("unexpected state")
+                charge()
+
+            powercut.run(setup=setup, scenario=scenario)
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "step 2/2: crash after POST https://provider.test/charges (response lost)",
+            "*",
+            "*",
+            "  scenario raised ValueError: unexpected state "
+            "at test_raise.py:*, in scenario",
+        ],
+        consecutive=True,
+    )

@@ -19,7 +19,11 @@ class Step:
 
 def project_frame():
     """Return the innermost frame of the calling stack outside any library."""
-    for frame in reversed(traceback.extract_stack()):
+    return _innermost_project_frame(traceback.extract_stack())
+
+
+def _innermost_project_frame(frames):
+    for frame in reversed(frames):
         if not frame.filename.startswith(LIBRARY_PATHS):
             return frame
     return None
@@ -29,6 +33,14 @@ def format_location(frame):
     if frame is None:
         return "an unknown location"
     return f"{os.path.relpath(frame.filename)}:{frame.lineno}, in {frame.name}"
+
+
+def format_exception(error):
+    """Describe an exception and the project code that raised it."""
+    message = str(error).splitlines()[0] if str(error) else ""
+    description = type(error).__name__ + (f": {message}" if message else "")
+    frame = _innermost_project_frame(traceback.extract_tb(error.__traceback__))
+    return f"{description} at {format_location(frame)}"
 
 
 def format_report(steps, failures):
