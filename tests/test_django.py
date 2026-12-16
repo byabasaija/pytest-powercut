@@ -25,7 +25,7 @@ def example(pytester):
 def test_example_fails_the_naive_disbursement_only(example):
     result = example.runpytest_subprocess("test_disburse.py", "-v")
 
-    result.assert_outcomes(passed=4, failed=1)
+    result.assert_outcomes(passed=2, failed=1)
     result.stdout.fnmatch_lines(
         [
             "*::test_naive_disbursement_survives_crashes FAILED*",
@@ -81,6 +81,52 @@ def test_scenario_writes_are_steps_and_setup_writes_are_not(example):
         """
     )
     example.runpytest_subprocess("test_writes.py").assert_outcomes(passed=1)
+
+
+def test_steps_follow_the_order_of_writes_and_calls(example):
+    example.makepyfile(
+        test_steps="""
+        import pytest
+
+        from loans.models import Loan
+
+
+        def create_loan():
+            Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_naive(client, provider, powercut):
+            powercut.run(
+                setup=create_loan,
+                scenario=lambda: client.post("/loans/1/disburse/naive"),
+            )
+
+            assert powercut.steps == [
+                "before POST https://provider.example/payouts",
+                "after POST https://provider.example/payouts (response lost)",
+                "after UPDATE loans_loan",
+                "after INSERT INTO loans_payout",
+            ]
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_with_intent(client, provider, powercut):
+            powercut.run(
+                setup=create_loan,
+                scenario=lambda: client.post("/loans/1/disburse/with-intent"),
+            )
+
+            assert powercut.steps == [
+                "after INSERT INTO loans_payout",
+                "before POST https://provider.example/payouts",
+                "after POST https://provider.example/payouts (response lost)",
+                "after UPDATE loans_loan",
+                "after UPDATE loans_payout",
+            ]
+        """
+    )
+    example.runpytest_subprocess("test_steps.py").assert_outcomes(passed=2)
 
 
 def test_each_run_starts_from_an_empty_database(example):
