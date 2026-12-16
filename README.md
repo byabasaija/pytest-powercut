@@ -1,6 +1,9 @@
 # powercut
 
+[![PyPI](https://img.shields.io/pypi/v/pytest-powercut)](https://pypi.org/project/pytest-powercut/)
+[![Python](https://img.shields.io/pypi/pyversions/pytest-powercut)](https://pypi.org/project/pytest-powercut/)
 [![CI](https://github.com/byabasaija/pytest-powercut/actions/workflows/ci.yml/badge.svg)](https://github.com/byabasaija/pytest-powercut/actions/workflows/ci.yml)
+[![License](https://img.shields.io/pypi/l/pytest-powercut)](https://github.com/byabasaija/pytest-powercut/blob/main/LICENSE)
 
 **powercut crashes your code at every step in tests, and proves nothing is lost or done twice.**
 
@@ -96,11 +99,19 @@ powercut.run(scenario, *, setup=None, recover=None, invariants=())
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
+## Writing a test
+
+- **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step.
+- **Reset all state in `setup()`.** powercut empties the Django databases a test uses; everything else is yours to reset, such as caches, cached tokens and the fake's records of calls. Without Django, nothing is reset between runs.
+- **Let time pass in `recover()`.** Recovery jobs often skip work that is only minutes old. Move the clock forward, for example by patching `django.utils.timezone.now`, so they act as they would after a restart.
+- **Call background work directly.** Threads are not supported: call a thread's target from the scenario.
+- **Check that your invariants can fail.** Pair each "nothing lost" rule with one that rules out a false success, such as "a payout marked succeeded was executed by the provider", and run the test once without your fix to see it fail.
+
 ## How it works
 
-1. The scenario runs once to discover its steps: after each database write, and before and after each HTTP request.
+1. The scenario runs once to discover its steps: after each database write, and before and after each HTTP request. Writes to a database other than `default` are labelled `on <alias>`.
 2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back.
-3. Until the scenario has unwound, further writes and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported.
+3. Until the scenario has unwound, further writes and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.plugin.PowercutWarning`.
 4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step.
 
 ## Limitations
@@ -108,9 +119,10 @@ Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commit
 - Supports the Django ORM, `requests` and `httpx.Client`. Async code, `httpx.AsyncClient` and SQLAlchemy are not supported yet.
 - Only database writes and HTTP calls are steps. Other side effects, such as files, email or task queues, are neither crash points nor refused after a crash.
 - One crash per run: recovery itself is not crashed.
+- Threads and concurrent requests are not supported.
 - Scenarios must take the same steps on every run. Crash points a run does not reach are reported.
 - Each run starts from an empty database, so create test data in `setup`, not in fixtures.
-- Each crash point is a full run with real commits. Keep scenarios short.
+- Each crash point is a full run with real commits. Keep scenarios short, or mark powercut tests and deselect them locally with `-m "not <marker>"`.
 - A fake provider is your model of the real one. If the model is wrong, so are the results.
 
 ## Contributing

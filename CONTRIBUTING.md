@@ -21,6 +21,8 @@ uv run ruff check .
 uv run ruff format .
 ```
 
+`pytest example/` has one failing test by design: it shows the bug powercut finds. `uv run pytest` checks that it fails as expected.
+
 ## Pull requests
 
 - Keep each pull request to one change.
