@@ -414,3 +414,31 @@ def test_records_and_refuses_httpx_calls(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1, warnings=2)
+
+
+def test_values_generated_per_run_do_not_change_the_path(project):
+    project.makepyfile(
+        """
+        import uuid
+
+        import httpx
+
+
+        def test_payout(powercut):
+            def scenario():
+                transport = httpx.MockTransport(lambda request: httpx.Response(201))
+                with httpx.Client(transport=transport) as client:
+                    client.post(
+                        f"https://provider.test/payouts/{uuid.uuid4()}",
+                        params={"token": uuid.uuid4().hex},
+                    )
+
+            powercut.run(scenario=scenario)
+
+            assert powercut.steps == [
+                "before POST https://provider.test/payouts/{id}",
+                "after POST https://provider.test/payouts/{id} (response lost)",
+            ]
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)

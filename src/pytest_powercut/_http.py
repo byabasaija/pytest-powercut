@@ -1,4 +1,31 @@
+import re
 from contextlib import contextmanager
+from urllib.parse import urlsplit
+
+# Path segments that are likely generated per run: UUIDs, numbers, and long
+# tokens such as provider IDs. Runs are compared by step label, so these must
+# not appear in it.
+GENERATED = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|\d+"
+    r"|(?=[\w-]*\d)[\w-]{16,}",
+    re.IGNORECASE,
+)
+
+
+def call_label(method, url):
+    """Return "METHOD url" with generated path segments replaced by {id}.
+
+    Credentials and the query string are dropped: they may hold generated
+    values or secrets, which must not appear in reports.
+    """
+    parts = urlsplit(str(url))
+    host = parts.netloc.rpartition("@")[2]
+    path = "/".join(
+        "{id}" if GENERATED.fullmatch(segment) else segment
+        for segment in parts.path.split("/")
+    )
+    return f"{method} {parts.scheme}://{host}{path}"
 
 
 @contextmanager
@@ -14,7 +41,7 @@ def watch_send(client_class, before_effect, on_step):
     original_send = client_class.send
 
     def send(client, request, **kwargs):
-        call = f"{request.method} {request.url}"
+        call = call_label(request.method, request.url)
         before_effect(call)
         on_step(f"before {call}")
         response = original_send(client, request, **kwargs)
