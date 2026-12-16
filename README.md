@@ -45,9 +45,8 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 
     def payout_is_recorded():
         executed = [payout["reference"] for payout in provider.payouts]
-        recorded = list(
-            Payout.objects.filter(status="succeeded").values_list("reference", flat=True)
-        )
+        succeeded = Payout.objects.filter(status="succeeded")
+        recorded = list(succeeded.values_list("reference", flat=True))
         assert executed == recorded, f"executed {executed}, recorded {recorded}"
 
     powercut.run(
