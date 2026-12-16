@@ -2,7 +2,7 @@ import warnings
 
 import pytest
 
-from pytest_powercut import _django_orm, _requests
+from pytest_powercut import _django_orm, _httpx, _requests
 from pytest_powercut._report import (
     Step,
     format_location,
@@ -101,6 +101,7 @@ class _Runs:
             with (
                 _django_orm.watch_writes(before_effect, on_step),
                 _requests.watch_calls(before_effect, on_step),
+                _httpx.watch_calls(before_effect, on_step),
             ):
                 self.scenario()
         except Crash:
