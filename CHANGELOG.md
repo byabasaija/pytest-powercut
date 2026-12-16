@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - HTTP step labels replace path segments generated per run, such as UUIDs, numbers and provider IDs, with `{id}`, and drop the query string and credentials. Such values made every crash run look like a different path, and could expose secrets in reports.
+- An exception from `recover()`, or from the scenario during a crash run, is reported under its crash point with the line that raised it, and later crash points are still checked. An exception that replaces the crash counts as the crash.
 
 ## [0.1.0] - 2026-12-16
 
