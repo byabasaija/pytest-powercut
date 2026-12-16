@@ -42,18 +42,22 @@ def reset():
 
 
 @contextmanager
-def watch_writes(on_step):
-    """Call on_step(label) after each INSERT, UPDATE or DELETE."""
+def watch_writes(before_effect, on_step):
+    """Around each INSERT, UPDATE or DELETE, call before_effect(effect) before
+    it runs and on_step(label) after it.
+    """
     if not _in_use():
         yield
         return
 
     def wrapper(execute, sql, params, many, context):
-        result = execute(sql, params, many, context)
         match = WRITE.match(sql)
-        if match:
-            statement = " ".join(match[1].split()).upper()
-            on_step(f"after {statement} {match[2]}")
+        if not match:
+            return execute(sql, params, many, context)
+        effect = f"{' '.join(match[1].split()).upper()} {match[2]}"
+        before_effect(effect)
+        result = execute(sql, params, many, context)
+        on_step(f"after {effect}")
         return result
 
     with ExitStack() as stack:
