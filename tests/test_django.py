@@ -211,6 +211,55 @@ def test_crash_rolls_back_an_open_transaction(example):
     )
 
 
+def test_refuses_writes_after_the_crash(example):
+    example.makepyfile(
+        test_cleanup="""
+        import pytest
+
+        from loans.models import Loan, Payout
+
+
+        def setup():
+            Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+
+        def scenario():
+            try:
+                Payout.objects.create(loan_id=1, reference="p-1", amount=100)
+            finally:
+                Loan.objects.filter(id=1).update(disbursed=True)
+
+
+        def payout_marks_loan_disbursed():
+            if Payout.objects.exists():
+                assert Loan.objects.get(id=1).disbursed
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_cleanup(powercut):
+            powercut.run(
+                setup=setup,
+                scenario=scenario,
+                invariants=[payout_marks_loan_disbursed],
+            )
+        """
+    )
+    result = example.runpytest_subprocess("test_cleanup.py")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "step 1/2: crash after INSERT INTO loans_payout",
+            "*",
+            "*",
+            "  refused after the crash: UPDATE loans_loan "
+            "at test_cleanup.py:*, in scenario",
+            "  payout_marks_loan_disbursed: assert False*",
+        ],
+        consecutive=True,
+    )
+
+
 def test_reset_keeps_content_types_and_permissions(example):
     example.makepyfile(
         test_framework_tables="""

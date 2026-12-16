@@ -25,6 +25,12 @@ def project_frame():
     return None
 
 
+def format_location(frame):
+    if frame is None:
+        return "an unknown location"
+    return f"{os.path.relpath(frame.filename)}:{frame.lineno}, in {frame.name}"
+
+
 def format_report(steps, failures):
     """Describe failures, keyed by crash point index or None for no crash."""
     crash_points = sorted(index for index in failures if index is not None)
@@ -43,8 +49,7 @@ def format_report(steps, failures):
         step = steps[index]
         lines += ["", f"step {index + 1}/{len(steps)}: crash {step.label}"]
         if step.frame:
-            path = os.path.relpath(step.frame.filename)
-            lines.append(f"  at {path}:{step.frame.lineno}, in {step.frame.name}")
+            lines.append(f"  at {format_location(step.frame)}")
             if step.frame.line:
                 lines.append(f"    {step.frame.line}")
         lines += [f"  {message}" for message in failures[index]]
