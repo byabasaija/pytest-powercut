@@ -156,6 +156,44 @@ def test_inserts_that_ignore_conflicts_are_steps(example):
     example.runpytest_subprocess("test_bulk.py").assert_outcomes(passed=1)
 
 
+def test_uses_only_the_databases_the_test_may_access(example):
+    with (example.path / "settings.py").open("a") as settings:
+        settings.write(
+            'DATABASES["other"] = '
+            '{"ENGINE": "django.db.backends.sqlite3", "NAME": "other.sqlite3"}\n'
+        )
+    example.makepyfile(
+        test_databases="""
+        import pytest
+
+        from loans.models import Loan
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_default_only(powercut):
+            powercut.run(scenario=lambda: Loan.objects.create(phone="x", amount=1))
+
+            assert powercut.steps == ["after INSERT INTO loans_loan"]
+
+
+        @pytest.mark.django_db(transaction=True, databases=["default", "other"])
+        def test_both(powercut):
+            def scenario():
+                assert not Loan.objects.using("other").exists()
+                Loan.objects.create(phone="x", amount=1)
+                Loan.objects.using("other").create(phone="x", amount=1)
+
+            powercut.run(scenario=scenario)
+
+            assert powercut.steps == [
+                "after INSERT INTO loans_loan",
+                "after INSERT INTO loans_loan on other",
+            ]
+        """
+    )
+    example.runpytest_subprocess("test_databases.py").assert_outcomes(passed=2)
+
+
 def test_each_run_starts_from_an_empty_database(example):
     example.makepyfile(
         test_reset="""

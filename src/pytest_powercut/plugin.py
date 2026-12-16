@@ -24,7 +24,8 @@ class PowercutWarning(UserWarning):
 
 
 class Powercut:
-    def __init__(self):
+    def __init__(self, databases=()):
+        self.databases = databases
         self.steps = []
 
     def run(self, scenario, *, setup=None, recover=None, invariants=()):
@@ -37,7 +38,7 @@ class Powercut:
         Writes and HTTP calls attempted after the crash, such as in finally
         blocks, are refused, since on a real crash no further code runs.
         """
-        runs = _Runs(setup, scenario, recover, invariants)
+        runs = _Runs(self.databases, setup, scenario, recover, invariants)
         steps = runs.run_once()
         self.steps = [step.label for step in steps]
         for index, step in enumerate(steps):
@@ -62,7 +63,8 @@ class Powercut:
 class _Runs:
     """The runs of one scenario and what they found, by crash point index."""
 
-    def __init__(self, setup, scenario, recover, invariants):
+    def __init__(self, databases, setup, scenario, recover, invariants):
+        self.databases = databases
         self.setup = setup
         self.scenario = scenario
         self.recover = recover
@@ -92,14 +94,14 @@ class _Runs:
                 crashed = True
                 raise Crash(label)
 
-        _django_orm.reset()
+        _django_orm.reset(self.databases)
         if self.setup:
             self.setup()
 
         unwound = False
         try:
             with (
-                _django_orm.watch_writes(before_effect, on_step),
+                _django_orm.watch_writes(self.databases, before_effect, on_step),
                 _requests.watch_calls(before_effect, on_step),
                 _httpx.watch_calls(before_effect, on_step),
             ):
@@ -144,5 +146,5 @@ def _unusable_crash_run(steps, crash_at, expected, unwound):
 
 
 @pytest.fixture
-def powercut():
-    return Powercut()
+def powercut(request):
+    return Powercut(databases=_django_orm.allowed_databases(request.node))
