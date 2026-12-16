@@ -239,3 +239,71 @@ def test_error_in_an_invariant_is_not_reported_as_a_violation(project):
     result.assert_outcomes(failed=1)
     result.stdout.fnmatch_lines(["*ZeroDivisionError*"])
     result.stdout.no_fnmatch_line("powercut:*")
+
+
+def test_reports_crash_points_a_run_ends_before(project):
+    project.makepyfile(
+        """
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, provider):
+            runs = []
+
+            def scenario():
+                runs.append(1)
+                requests.post(URL)
+                if len(runs) == 1:
+                    requests.get(URL)
+
+            powercut.run(scenario=scenario)
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 2 of 4 crash points failed",
+            "step 3/4: crash before GET https://provider.test/charges",
+            "  not reached: this run took a different path and ended after 2 steps",
+            "step 4/4: crash after GET https://provider.test/charges (response lost)",
+            "  not reached: this run took a different path and ended after 2 steps",
+        ]
+    )
+
+
+def test_reports_crash_points_where_a_run_reaches_another_step(project):
+    project.makepyfile(
+        """
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, provider):
+            runs = []
+
+            def scenario():
+                runs.append(1)
+                if len(runs) == 1:
+                    requests.post(URL)
+                else:
+                    requests.get(URL)
+
+            powercut.run(scenario=scenario)
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 2 of 2 crash points failed",
+            "step 1/2: crash before POST https://provider.test/charges",
+            '  not reached: this run took a different path and reached "before GET'
+            ' https://provider.test/charges" instead',
+        ]
+    )
