@@ -1,0 +1,187 @@
+import shutil
+from pathlib import Path
+
+import pytest
+
+EXAMPLE = Path(__file__).parent.parent / "example"
+
+
+@pytest.fixture
+def example(pytester):
+    """A copy of the example Django project to run tests against.
+
+    Django configures itself once per process, so tests run it in a
+    subprocess.
+    """
+    shutil.copytree(
+        EXAMPLE,
+        pytester.path,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.sqlite3"),
+    )
+    return pytester
+
+
+def test_example_fails_the_naive_disbursement_only(example):
+    result = example.runpytest_subprocess("test_disburse.py", "-v")
+
+    result.assert_outcomes(passed=4, failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*::test_naive_disbursement_survives_crashes FAILED*",
+            "*::test_disbursement_with_intent_survives_crashes PASSED*",
+        ]
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 2 of 4 crash points failed",
+            "",
+            "step 2/4: crash after POST https://provider.example/payouts "
+            "(response lost)",
+            "  at loans/provider.py:*, in send_payout",
+            "    response = requests.post(",
+            "  payout_is_recorded: executed ['loan-1'], recorded []",
+            "  balance_matches_payouts: balance 0.00, executed 100.00",
+            "",
+            "step 3/4: crash after UPDATE loans_loan",
+            "  at loans/services.py:*, in disburse_naive",
+            "    loan.save()",
+            "  payout_is_recorded: executed ['loan-1'], recorded []",
+        ],
+        consecutive=True,
+    )
+
+
+def test_scenario_writes_are_steps_and_setup_writes_are_not(example):
+    example.makepyfile(
+        test_writes="""
+        import pytest
+
+        from loans.models import Loan, Payout
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_writes(powercut):
+            def setup():
+                Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+            def scenario():
+                loan = Loan.objects.get(id=1)
+                loan.save()
+                Payout.objects.create(loan=loan, reference="p-1", amount=100)
+                Payout.objects.all().delete()
+
+            powercut.run(setup=setup, scenario=scenario)
+
+            assert powercut.steps == [
+                "after UPDATE loans_loan",
+                "after INSERT INTO loans_payout",
+                "after DELETE FROM loans_payout",
+            ]
+        """
+    )
+    example.runpytest_subprocess("test_writes.py").assert_outcomes(passed=1)
+
+
+def test_each_run_starts_from_an_empty_database(example):
+    example.makepyfile(
+        test_reset="""
+        import pytest
+
+        from loans.models import Loan
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_reset(powercut):
+            def scenario():
+                assert list(Loan.objects.values_list("id", flat=True)) == [1]
+                Loan.objects.update(balance=100)
+
+            powercut.run(
+                setup=lambda: Loan.objects.create(phone="+256700000001", amount=100),
+                scenario=scenario,
+            )
+        """
+    )
+    example.runpytest_subprocess("test_reset.py").assert_outcomes(passed=1)
+
+
+def test_crash_rolls_back_an_open_transaction(example):
+    example.makepyfile(
+        test_atomic="""
+        import pytest
+        from django.db import transaction
+
+        from loans.models import Loan, Payout
+
+
+        def setup():
+            Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+
+        def confirm():
+            Loan.objects.filter(id=1).update(balance=100)
+            Payout.objects.create(loan_id=1, reference="p-1", amount=100)
+
+
+        def balance_and_payout_change_together():
+            balance = Loan.objects.get(id=1).balance
+            assert (balance == 100) == Payout.objects.exists()
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_with_atomic(powercut):
+            def scenario():
+                with transaction.atomic():
+                    confirm()
+
+            powercut.run(
+                setup=setup,
+                scenario=scenario,
+                invariants=[balance_and_payout_change_together],
+            )
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_without_atomic(powercut):
+            powercut.run(
+                setup=setup,
+                scenario=confirm,
+                invariants=[balance_and_payout_change_together],
+            )
+        """
+    )
+    result = example.runpytest_subprocess("test_atomic.py", "-v")
+
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*::test_with_atomic PASSED*",
+            "*::test_without_atomic FAILED*",
+        ]
+    )
+    result.stdout.fnmatch_lines(
+        ["step 1/2: crash after UPDATE loans_loan", "*", "  balance_and_payout*"]
+    )
+
+
+def test_requires_a_transactional_test(example):
+    example.makepyfile(
+        test_guard="""
+        import pytest
+
+
+        @pytest.mark.django_db
+        def test_guard(powercut):
+            powercut.run(scenario=lambda: None)
+        """
+    )
+    result = example.runpytest_subprocess("test_guard.py")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*powercut needs real commits: mark the test with "
+            "@pytest.mark.django_db(transaction=True)*"
+        ]
+    )
