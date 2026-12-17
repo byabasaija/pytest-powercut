@@ -159,8 +159,8 @@ def test_inserts_that_ignore_conflicts_are_steps(example):
 def test_uses_only_the_databases_the_test_may_access(example):
     with (example.path / "settings.py").open("a") as settings:
         settings.write(
-            'DATABASES["other"] = '
-            '{"ENGINE": "django.db.backends.sqlite3", "NAME": "other.sqlite3"}\n'
+            'DATABASES["other"] = {**DATABASES["default"], '
+            '"NAME": DATABASES["default"]["NAME"] + "_other"}\n'
         )
     example.makepyfile(
         test_databases="""
