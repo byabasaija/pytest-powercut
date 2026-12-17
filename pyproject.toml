@@ -37,6 +37,7 @@ powercut = "pytest_powercut.plugin"
 dev = [
     "django>=5.2.20",
     "httpx>=0.29.0",
+    "mypy>=2.5.0",
     "pytest-django>=4.14.0",
     "requests>=2.34.2",
     "responses>=0.26.3",
@@ -55,3 +56,13 @@ known-first-party = ["pytest_powercut", "loans"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+# Neither ships type information; types-requests and django-stubs would add
+# dependencies for little benefit in the few calls powercut makes.
+module = ["django.*", "requests.*"]
+ignore_missing_imports = true
