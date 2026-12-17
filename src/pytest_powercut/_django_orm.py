@@ -34,16 +34,30 @@ def _in_use():
     return settings is not None and settings.configured
 
 
+# pytest-django fixtures that give a test access to the default database.
+DATABASE_FIXTURES = {
+    "db",
+    "transactional_db",
+    "django_db_reset_sequences",
+    "django_db_serialized_rollback",
+    "live_server",
+}
+
+
 def allowed_databases(node):
     """Return the aliases of the databases a test may use.
 
-    Follows pytest-django: `default` unless the django_db marker names other
-    databases, or "__all__" for every one.
+    Follows pytest-django: none without the django_db marker or a database
+    fixture; otherwise `default` unless the marker names other databases, or
+    "__all__" for every one.
     """
     if not _in_use():
         return []
     marker = node.get_closest_marker("django_db")
-    databases = _marker_databases(*marker.args, **marker.kwargs) if marker else None
+    if marker is None:
+        uses_database = DATABASE_FIXTURES.intersection(node.fixturenames)
+        return [DEFAULT_DB_ALIAS] if uses_database else []
+    databases = _marker_databases(*marker.args, **marker.kwargs)
     if databases is None:
         return [DEFAULT_DB_ALIAS]
     if databases == "__all__":
