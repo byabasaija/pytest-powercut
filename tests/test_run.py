@@ -577,3 +577,18 @@ def test_warning_points_to_the_call_of_run(project):
 
     result.assert_outcomes(passed=1, warnings=2)
     result.stdout.fnmatch_lines(["*test_warn.py:13: PowercutWarning: *"])
+
+
+def test_public_types_are_importable_from_the_package(project):
+    project.makepyfile(
+        """
+        from pytest_powercut import Crash, Powercut, PowercutWarning
+
+
+        def test_types(powercut):
+            assert isinstance(powercut, Powercut)
+            assert issubclass(Crash, BaseException)
+            assert issubclass(PowercutWarning, UserWarning)
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
