@@ -32,7 +32,12 @@ def _innermost_project_frame(frames):
 def format_location(frame):
     if frame is None:
         return "an unknown location"
-    return f"{os.path.relpath(frame.filename)}:{frame.lineno}, in {frame.name}"
+    try:
+        path = os.path.relpath(frame.filename)
+    except ValueError:
+        # On Windows, a file on another drive has no relative path.
+        path = frame.filename
+    return f"{path}:{frame.lineno}, in {frame.name}"
 
 
 def format_exception(error):
