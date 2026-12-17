@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - `powercut.sent`: the HTTP requests that reached a provider in the current run, recovery included, for invariants to read.
+- Ready-made invariants in `pytest_powercut.invariants` for the three classic rules: `at_most_once` (nothing done twice), `every_call_recorded` (nothing lost) and `nothing_left` (nothing half done).
 - Type hints and a `py.typed` marker. `Powercut`, `PowercutWarning`, `Crash` and `SentRequest` can be imported from `pytest_powercut`.
 - The test suite runs on PostgreSQL, MySQL, Windows and macOS.
 
