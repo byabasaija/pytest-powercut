@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 import pytest
 
 from pytest_powercut import _django_orm, _httpx, _requests
-from pytest_powercut._http import SentRequest
+from pytest_powercut._http import SentRequest, current_sent
 from pytest_powercut._report import (
     Step,
     format_exception,
@@ -57,10 +57,14 @@ class Powercut:
         exception that replaces the crash counts as the crash.
         """
         runs = _Runs(self.databases, setup, scenario, recover, invariants, self.sent)
-        steps = runs.run_once()
-        self.steps = [step.label for step in steps]
-        for index, step in enumerate(steps):
-            runs.run_once(index, step.label)
+        token = current_sent.set(self.sent)
+        try:
+            steps = runs.run_once()
+            self.steps = [step.label for step in steps]
+            for index, step in enumerate(steps):
+                runs.run_once(index, step.label)
+        finally:
+            current_sent.reset(token)
 
         for index, events in runs.after_crash.items():
             if index in runs.failures:
