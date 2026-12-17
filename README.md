@@ -74,7 +74,7 @@ step 3/4: crash after UPDATE loans_loan
   payout_is_recorded: executed ['loan-1'], recorded []
 ```
 
-Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point. Both versions are in [`example/`](example/).
+Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point. Both versions are in [`example/`](https://github.com/byabasaija/pytest-powercut/tree/main/example).
 
 ## Installation
 
@@ -127,8 +127,8 @@ Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commit
 
 ## Contributing
 
-Bug reports and ideas are welcome in [issues](https://github.com/byabasaija/pytest-powercut/issues). See [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports and ideas are welcome in [issues](https://github.com/byabasaija/pytest-powercut/issues). See [CONTRIBUTING.md](https://github.com/byabasaija/pytest-powercut/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/byabasaija/pytest-powercut/blob/main/LICENSE)
