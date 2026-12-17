@@ -189,9 +189,27 @@ def test_uses_only_the_databases_the_test_may_access(example):
                 "after INSERT INTO loans_loan",
                 "after INSERT INTO loans_loan on other",
             ]
+
+
+        @pytest.mark.django_db(transaction=True, databases="__all__")
+        def test_all(powercut):
+            powercut.run(
+                scenario=lambda: Loan.objects.using("other").create(phone="x", amount=1)
+            )
+
+            assert powercut.steps == ["after INSERT INTO loans_loan on other"]
+
+
+        @pytest.mark.django_db(True, False, ["other"])
+        def test_positional(powercut):
+            powercut.run(
+                scenario=lambda: Loan.objects.using("other").create(phone="x", amount=1)
+            )
+
+            assert powercut.steps == ["after INSERT INTO loans_loan on other"]
         """
     )
-    example.runpytest_subprocess("test_databases.py").assert_outcomes(passed=2)
+    example.runpytest_subprocess("test_databases.py").assert_outcomes(passed=4)
 
 
 def test_uses_no_database_in_a_test_without_database_access(example):

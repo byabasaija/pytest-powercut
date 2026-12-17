@@ -553,3 +553,27 @@ def test_reports_an_error_in_the_scenario_before_the_crash_point(project):
         ],
         consecutive=True,
     )
+
+
+def test_warning_points_to_the_call_of_run(project):
+    project.makepyfile(
+        test_warn="""
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, provider):
+            def scenario():
+                try:
+                    requests.post(URL)
+                finally:
+                    requests.get(URL)
+
+            powercut.run(scenario=scenario)
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(passed=1, warnings=2)
+    result.stdout.fnmatch_lines(["*test_warn.py:13: PowercutWarning: *"])
