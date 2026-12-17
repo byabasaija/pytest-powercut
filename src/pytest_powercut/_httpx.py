@@ -1,14 +1,16 @@
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 
-from pytest_powercut._http import watch_send
+from pytest_powercut._http import BeforeEffect, OnStep, watch_send
 
 try:
     import httpx
 except ImportError:
-    httpx = None
+    httpx = None  # type: ignore[assignment]
 
 
-def watch_calls(before_effect, on_step):
+def watch_calls(
+    before_effect: BeforeEffect, on_step: OnStep
+) -> AbstractContextManager[None]:
     """Watch the synchronous client; AsyncClient is not supported yet."""
     if httpx is None:
         return nullcontext()

@@ -1,4 +1,5 @@
 import warnings
+from collections.abc import Callable, Sequence
 
 import pytest
 
@@ -24,12 +25,23 @@ class PowercutWarning(UserWarning):
     """Code under test ran after a crash, which a real crash would prevent."""
 
 
-class Powercut:
-    def __init__(self, databases=()):
-        self.databases = databases
-        self.steps = []
+# A function called with no arguments; its return value is ignored.
+Action = Callable[[], object]
 
-    def run(self, scenario, *, setup=None, recover=None, invariants=()):
+
+class Powercut:
+    def __init__(self, databases: Sequence[str] = ()) -> None:
+        self.databases = databases
+        self.steps: list[str] = []
+
+    def run(
+        self,
+        scenario: Action,
+        *,
+        setup: Action | None = None,
+        recover: Action | None = None,
+        invariants: Sequence[Action] = (),
+    ) -> None:
         """Crash the scenario at every step and check the invariants each time.
 
         Before each run the database is emptied and setup() is called. After
@@ -65,31 +77,41 @@ class Powercut:
 class _Runs:
     """The runs of one scenario and what they found, by crash point index."""
 
-    def __init__(self, databases, setup, scenario, recover, invariants):
+    def __init__(
+        self,
+        databases: Sequence[str],
+        setup: Action | None,
+        scenario: Action,
+        recover: Action | None,
+        invariants: Sequence[Action],
+    ) -> None:
         self.databases = databases
         self.setup = setup
         self.scenario = scenario
         self.recover = recover
         self.invariants = invariants
-        self.failures = {}
-        self.after_crash = {}
+        self.failures: dict[int | None, list[str]] = {}
+        self.after_crash: dict[int, list[str]] = {}
 
-    def run_once(self, crash_at=None, expected=None):
-        steps = []
+    def run_once(
+        self, crash_at: int | None = None, expected: str | None = None
+    ) -> list[Step]:
+        steps: list[Step] = []
         crashed = False
 
-        def fail(message):
+        def fail(message: str) -> None:
             self.failures.setdefault(crash_at, []).append(message)
 
-        def before_effect(effect):
-            if crashed:
+        def before_effect(effect: str) -> None:
+            # Only a crash run crashes, so crash_at is set.
+            if crashed and crash_at is not None:
                 self.after_crash.setdefault(crash_at, []).append(
                     f"refused after the crash: {effect} "
                     f"at {format_location(project_frame())}"
                 )
                 raise Crash(effect)
 
-        def on_step(label):
+        def on_step(label: str) -> None:
             nonlocal crashed
             steps.append(Step(label, project_frame()))
             if len(steps) - 1 == crash_at:
@@ -143,7 +165,9 @@ class _Runs:
         return steps
 
 
-def _unusable_crash_run(steps, crash_at, expected, unwound):
+def _unusable_crash_run(
+    steps: Sequence[Step], crash_at: int, expected: str | None, unwound: bool
+) -> str | None:
     """Explain why a crash run cannot be checked, or return None if it can."""
     if len(steps) <= crash_at:
         count = f"{len(steps)} step{'' if len(steps) == 1 else 's'}"
@@ -162,5 +186,5 @@ def _unusable_crash_run(steps, crash_at, expected, unwound):
 
 
 @pytest.fixture
-def powercut(request):
+def powercut(request: pytest.FixtureRequest) -> Powercut:
     return Powercut(databases=_django_orm.allowed_databases(request.node))

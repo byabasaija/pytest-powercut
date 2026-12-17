@@ -1,6 +1,13 @@
 import re
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Any
 from urllib.parse import urlsplit
+
+# Called with an effect before it happens; raises to refuse it after a crash.
+BeforeEffect = Callable[[str], None]
+# Called with a step label; raises to crash at that step.
+OnStep = Callable[[str], None]
 
 # Path segments that are likely generated per run: UUIDs, numbers, and long
 # tokens such as provider IDs. Runs are compared by step label, so these must
@@ -13,7 +20,7 @@ GENERATED = re.compile(
 )
 
 
-def call_label(method, url):
+def call_label(method: str, url: object) -> str:
     """Return "METHOD url" with generated path segments replaced by {id}.
 
     Credentials and the query string are dropped: they may hold generated
@@ -29,7 +36,9 @@ def call_label(method, url):
 
 
 @contextmanager
-def watch_send(client_class, before_effect, on_step):
+def watch_send(
+    client_class: Any, before_effect: BeforeEffect, on_step: OnStep
+) -> Iterator[None]:
     """Patch client_class.send to report each request.
 
     Calls before_effect(effect) before anything else, then on_step(label)
@@ -40,7 +49,7 @@ def watch_send(client_class, before_effect, on_step):
     """
     original_send = client_class.send
 
-    def send(client, request, **kwargs):
+    def send(client: Any, request: Any, **kwargs: Any) -> Any:
         call = call_label(request.method, request.url)
         before_effect(call)
         on_step(f"before {call}")

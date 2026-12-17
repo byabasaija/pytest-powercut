@@ -1,6 +1,7 @@
 import os
 import sysconfig
 import traceback
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,19 +18,21 @@ class Step:
     frame: traceback.FrameSummary | None
 
 
-def project_frame():
+def project_frame() -> traceback.FrameSummary | None:
     """Return the innermost frame of the calling stack outside any library."""
     return _innermost_project_frame(traceback.extract_stack())
 
 
-def _innermost_project_frame(frames):
+def _innermost_project_frame(
+    frames: Sequence[traceback.FrameSummary],
+) -> traceback.FrameSummary | None:
     for frame in reversed(frames):
         if not frame.filename.startswith(LIBRARY_PATHS):
             return frame
     return None
 
 
-def format_location(frame):
+def format_location(frame: traceback.FrameSummary | None) -> str:
     if frame is None:
         return "an unknown location"
     try:
@@ -40,7 +43,7 @@ def format_location(frame):
     return f"{path}:{frame.lineno}, in {frame.name}"
 
 
-def format_exception(error):
+def format_exception(error: BaseException) -> str:
     """Describe an exception and the project code that raised it."""
     message = str(error).splitlines()[0] if str(error) else ""
     description = type(error).__name__ + (f": {message}" if message else "")
@@ -48,7 +51,9 @@ def format_exception(error):
     return f"{description} at {format_location(frame)}"
 
 
-def format_report(steps, failures):
+def format_report(
+    steps: Sequence[Step], failures: Mapping[int | None, Sequence[str]]
+) -> str:
     """Describe failures, keyed by crash point index or None for no crash."""
     crash_points = sorted(index for index in failures if index is not None)
     summary = []

@@ -1,7 +1,11 @@
 import re
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
+from typing import Any
 
 import pytest
+
+from pytest_powercut._http import BeforeEffect, OnStep
 
 try:
     from django.conf import settings
@@ -19,7 +23,7 @@ WRITE = re.compile(
 )
 
 
-def write_effect(sql):
+def write_effect(sql: str) -> str | None:
     """Describe a write as, for example, "INSERT INTO table", or return None."""
     match = WRITE.match(sql)
     if not match:
@@ -29,7 +33,7 @@ def write_effect(sql):
     return f"{statement} {table}"
 
 
-def _in_use():
+def _in_use() -> bool:
     # Django can be installed in a project whose tests don't configure it.
     return settings is not None and settings.configured
 
@@ -44,7 +48,7 @@ DATABASE_FIXTURES = {
 }
 
 
-def allowed_databases(node):
+def allowed_databases(node: pytest.Item) -> list[str]:
     """Return the aliases of the databases a test may use.
 
     Follows pytest-django: none without the django_db marker or a database
@@ -55,7 +59,8 @@ def allowed_databases(node):
         return []
     marker = node.get_closest_marker("django_db")
     if marker is None:
-        uses_database = DATABASE_FIXTURES.intersection(node.fixturenames)
+        fixtures = getattr(node, "fixturenames", ())
+        uses_database = DATABASE_FIXTURES.intersection(fixtures)
         return [DEFAULT_DB_ALIAS] if uses_database else []
     databases = _marker_databases(*marker.args, **marker.kwargs)
     if databases is None:
@@ -65,12 +70,17 @@ def allowed_databases(node):
     return list(databases)
 
 
-def _marker_databases(transaction=False, reset_sequences=False, databases=None, **_):
+def _marker_databases(
+    transaction: bool = False,
+    reset_sequences: bool = False,
+    databases: Any = None,
+    **_: Any,
+) -> Any:
     """Read `databases` from django_db marker arguments, positional or not."""
     return databases
 
 
-def reset(databases):
+def reset(databases: Sequence[str]) -> None:
     """Empty the databases as Django's transactional tests do.
 
     ID sequences are reset, and post_migrate handlers recreate rows such as
@@ -87,15 +97,19 @@ def reset(databases):
 
 
 @contextmanager
-def watch_writes(databases, before_effect, on_step):
+def watch_writes(
+    databases: Sequence[str], before_effect: BeforeEffect, on_step: OnStep
+) -> Iterator[None]:
     """Around each INSERT, UPDATE or DELETE, call before_effect(effect) before
     it runs and on_step(label) after it.
     """
 
-    def wrapper_for(alias):
+    def wrapper_for(alias: str) -> Any:
         suffix = "" if alias == DEFAULT_DB_ALIAS else f" on {alias}"
 
-        def wrapper(execute, sql, params, many, context):
+        def wrapper(
+            execute: Any, sql: str, params: Any, many: bool, context: Any
+        ) -> Any:
             effect = write_effect(sql)
             if effect is None:
                 return execute(sql, params, many, context)
