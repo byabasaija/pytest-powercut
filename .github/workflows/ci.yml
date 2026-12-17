@@ -42,3 +42,53 @@ jobs:
       - run: uv sync --locked
       - run: uv pip install "django~=${{ matrix.django }}.0"
       - run: uv run --no-sync pytest
+
+  databases:
+    name: Python 3.14, Django 6.1, ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: PostgreSQL
+            engine: django.db.backends.postgresql
+            port: 5432
+            user: postgres
+            driver: psycopg[binary]
+          - database: MySQL
+            engine: django.db.backends.mysql
+            port: 3306
+            user: root
+            driver: mysqlclient
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: powercut
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: powercut
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ppowercut"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB_ENGINE: ${{ matrix.engine }}
+      DB_NAME: powercut
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${{ matrix.port }}
+      DB_USER: ${{ matrix.user }}
+      DB_PASSWORD: powercut
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - run: uv pip install "django~=6.1.0" "${{ matrix.driver }}"
+      - run: uv run --no-sync pytest
