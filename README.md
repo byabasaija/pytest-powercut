@@ -99,6 +99,8 @@ powercut.run(scenario, *, setup=None, recover=None, invariants=())
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
+powercut is typed. To annotate the fixture, import its type: `from pytest_powercut import Powercut`.
+
 ## Writing a test
 
 - **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step.
@@ -111,7 +113,7 @@ Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commit
 
 1. The scenario runs once to discover its steps: after each database write, and before and after each HTTP request. Writes to a database other than `default` are labelled `on <alias>`.
 2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back.
-3. Until the scenario has unwound, further writes and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.plugin.PowercutWarning`.
+3. Until the scenario has unwound, further writes and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
 4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step.
 
 ## Limitations

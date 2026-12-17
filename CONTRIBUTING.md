@@ -19,6 +19,7 @@ uv sync
 uv run pytest
 uv run ruff check .
 uv run ruff format .
+uv run mypy
 ```
 
 `pytest example/` has one failing test by design: it shows the bug powercut finds. `uv run pytest` checks that it fails as expected.
@@ -27,4 +28,4 @@ uv run ruff format .
 
 - Keep each pull request to one change.
 - Add or update tests for behaviour changes.
-- Make sure `uv run pytest` and `uv run ruff check .` pass.
+- Make sure `uv run pytest`, `uv run ruff check .` and `uv run mypy` pass.
