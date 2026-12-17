@@ -21,6 +21,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy
 
   test:
     name: Python ${{ matrix.python }}, Django ${{ matrix.django }}
