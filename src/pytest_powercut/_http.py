@@ -2,6 +2,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +31,9 @@ class SentRequest:
 
 
 OnSent = Callable[[SentRequest], None]
+
+# The sent requests of the current powercut.run, for ready-made invariants.
+current_sent: ContextVar[list[SentRequest]] = ContextVar("current_sent")
 
 # Path segments that are likely generated per run: UUIDs, numbers, and long
 # tokens such as provider IDs. Runs are compared by step label, so these must

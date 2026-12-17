@@ -1,0 +1,81 @@
+"""Ready-made invariants for the three classic rules.
+
+Nothing done twice, nothing lost, nothing left half done. Each returns a
+function to pass in `invariants=`. The calls they check are matched by
+`call`, as shown in step labels, such as "POST https://provider.example/payouts".
+"""
+
+from collections import Counter
+from collections.abc import Callable, Hashable, Iterable
+
+from pytest_powercut._http import SentRequest, current_sent
+
+Invariant = Callable[[], None]
+
+
+def at_most_once(
+    call: str, *, key: Callable[[SentRequest], Hashable] | None = None
+) -> Invariant:
+    """Nothing done twice: no two sent requests for `call` share a key.
+
+    The key defaults to the whole request: method, URL and body. When the
+    body holds values generated per attempt, such as a request ID, pass the
+    idempotency key instead, for example `key=lambda r: r.json()["reference"]`.
+    """
+    key_of = key or (lambda request: (request.method, request.url, request.body))
+
+    def check() -> None:
+        counts = Counter(key_of(request) for request in _sent(call))
+        repeated = [(value, count) for value, count in counts.items() if count > 1]
+        if repeated:
+            value, count = repeated[0]
+            raise AssertionError(f"sent {count} times with key {_short(value)}")
+
+    check.__name__ = f"at_most_once {call}"
+    return check
+
+
+def every_call_recorded(
+    call: str, *, recorded: Callable[[SentRequest], object]
+) -> Invariant:
+    """Nothing lost: `recorded(request)` is true for every sent request for `call`."""
+
+    def check() -> None:
+        sent = _sent(call)
+        missing = [request for request in sent if not recorded(request)]
+        if missing:
+            raise AssertionError(
+                f"{len(missing)} of {len(sent)} sent not recorded, "
+                f"such as {_short(missing[0].body)}"
+            )
+
+    check.__name__ = f"every_call_recorded {call}"
+    return check
+
+
+def nothing_left(query: Callable[[], Iterable[object]]) -> Invariant:
+    """Nothing half done: `query()` returns nothing after recovery.
+
+    Pass a function, such as `lambda: Payout.objects.filter(status="pending")`,
+    so that the query runs anew in every run.
+    """
+
+    def check() -> None:
+        left = list(query())
+        if left:
+            raise AssertionError(f"{len(left)} left, such as {_short(left[0])}")
+
+    check.__name__ = "nothing_left"
+    return check
+
+
+def _sent(call: str) -> list[SentRequest]:
+    sent = current_sent.get(None)
+    if sent is None:
+        raise RuntimeError("powercut invariants only work inside powercut.run")
+    return [request for request in sent if request.call == call]
+
+
+def _short(value: object, limit: int = 60) -> str:
+    text = repr(value)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
