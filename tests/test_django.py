@@ -194,6 +194,48 @@ def test_uses_only_the_databases_the_test_may_access(example):
     example.runpytest_subprocess("test_databases.py").assert_outcomes(passed=2)
 
 
+def test_uses_no_database_in_a_test_without_database_access(example):
+    example.makepyfile(
+        test_http_only="""
+        import requests
+        import responses
+
+        URL = "https://provider.test/charges"
+
+
+        def test_http_only(powercut):
+            with responses.RequestsMock() as mock:
+                mock.post(URL)
+                powercut.run(scenario=lambda: requests.post(URL))
+
+            assert powercut.steps == [
+                f"before POST {URL}",
+                f"after POST {URL} (response lost)",
+            ]
+        """
+    )
+    example.runpytest_subprocess("test_http_only.py").assert_outcomes(passed=1)
+
+
+def test_uses_the_default_database_with_a_database_fixture(example):
+    example.makepyfile(
+        test_fixture="""
+        from loans.models import Loan
+
+
+        def test_fixture(powercut, transactional_db):
+            def scenario():
+                assert not Loan.objects.exists()
+                Loan.objects.create(phone="x", amount=1)
+
+            powercut.run(scenario=scenario)
+
+            assert powercut.steps == ["after INSERT INTO loans_loan"]
+        """
+    )
+    example.runpytest_subprocess("test_fixture.py").assert_outcomes(passed=1)
+
+
 def test_each_run_starts_from_an_empty_database(example):
     example.makepyfile(
         test_reset="""
