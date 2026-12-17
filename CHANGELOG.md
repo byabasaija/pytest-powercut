@@ -6,7 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Type hints and a `py.typed` marker. `Powercut`, `PowercutWarning` and `Crash` can be imported from `pytest_powercut`.
+- `powercut.sent`: the HTTP requests that reached a provider in the current run, recovery included, for invariants to read.
+- Type hints and a `py.typed` marker. `Powercut`, `PowercutWarning`, `Crash` and `SentRequest` can be imported from `pytest_powercut`.
 - The test suite runs on PostgreSQL, MySQL, Windows and macOS.
 
 ### Fixed
