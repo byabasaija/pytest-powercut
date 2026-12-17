@@ -95,7 +95,7 @@ powercut.run(scenario, *, setup=None, recover=None, invariants=())
 - **`scenario`**: the operation under test, as a function with no arguments.
 - **`setup`**: builds the starting state. It runs before every run, after the database is emptied.
 - **`recover`**: what your system runs after a restart, such as a reconciliation job.
-- **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending. To know what a provider executed, read your fake's records, such as `responses`' `calls`.
+- **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending. To know what a provider executed, read `powercut.sent`: the HTTP requests that reached a provider in the current run, recovery included. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `body` and `json()`.
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
