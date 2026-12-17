@@ -592,3 +592,54 @@ def test_public_types_are_importable_from_the_package(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1)
+
+
+def test_records_the_requests_that_reached_the_provider(project):
+    project.makepyfile(
+        """
+        import requests
+
+        from conftest import URL
+
+
+        def test_sent(powercut, provider):
+            seen = []
+
+            def record():
+                seen.append([(request.call, request.body) for request in powercut.sent])
+
+            powercut.run(
+                scenario=lambda: requests.post(URL, json={"reference": "c-1"}),
+                recover=lambda: requests.get(URL),
+                invariants=[record],
+            )
+
+            post = (f"POST {URL}", b'{"reference": "c-1"}')
+            get = (f"GET {URL}", b"")
+            assert seen == [[post, get], [get], [post, get]]
+            assert powercut.sent[0].json() == {"reference": "c-1"}
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+
+
+def test_records_httpx_request_bodies(project):
+    project.makepyfile(
+        """
+        import httpx
+
+
+        def test_sent(powercut):
+            def scenario():
+                transport = httpx.MockTransport(lambda request: httpx.Response(201))
+                with httpx.Client(transport=transport) as client:
+                    client.post("https://provider.test/orders", json={"id": 7})
+
+            powercut.run(scenario=scenario)
+
+            [request] = powercut.sent
+            assert request.call == "POST https://provider.test/orders"
+            assert request.json() == {"id": 7}
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)

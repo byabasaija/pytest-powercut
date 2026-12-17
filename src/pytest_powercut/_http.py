@@ -1,6 +1,8 @@
+import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -8,6 +10,26 @@ from urllib.parse import urlsplit
 BeforeEffect = Callable[[str], None]
 # Called with a step label; raises to crash at that step.
 OnStep = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class SentRequest:
+    """An HTTP request that reached the provider.
+
+    `call` is its method and URL as in step labels, such as
+    "POST https://provider.example/payouts/{id}".
+    """
+
+    call: str
+    method: str
+    url: str
+    body: bytes
+
+    def json(self) -> Any:
+        return json.loads(self.body)
+
+
+OnSent = Callable[[SentRequest], None]
 
 # Path segments that are likely generated per run: UUIDs, numbers, and long
 # tokens such as provider IDs. Runs are compared by step label, so these must
@@ -35,14 +57,28 @@ def call_label(method: str, url: object) -> str:
     return f"{method} {parts.scheme}://{host}{path}"
 
 
+def _body(request: Any) -> bytes:
+    if hasattr(request, "body"):  # requests
+        body = request.body
+    else:  # httpx
+        try:
+            body = request.content
+        except RuntimeError:  # a stream that has not been read
+            body = None
+    if isinstance(body, str):
+        return body.encode()
+    return body if isinstance(body, bytes) else b""
+
+
 @contextmanager
 def watch_send(
-    client_class: Any, before_effect: BeforeEffect, on_step: OnStep
+    client_class: Any, before_effect: BeforeEffect, on_step: OnStep, on_sent: OnSent
 ) -> Iterator[None]:
     """Patch client_class.send to report each request.
 
     Calls before_effect(effect) before anything else, then on_step(label)
-    before the request is sent and after the response arrives.
+    before the request is sent. Once it is sent, calls on_sent(request), then
+    on_step(label) for the lost response.
 
     `send` sits above the transport, which is what mocking libraries such as
     `responses` and `respx` replace, so existing mocks keep working.
@@ -54,6 +90,7 @@ def watch_send(
         before_effect(call)
         on_step(f"before {call}")
         response = original_send(client, request, **kwargs)
+        on_sent(SentRequest(call, request.method, str(request.url), _body(request)))
         on_step(f"after {call} (response lost)")
         return response
 

@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 import pytest
 
 from pytest_powercut import _django_orm, _httpx, _requests
+from pytest_powercut._http import SentRequest
 from pytest_powercut._report import (
     Step,
     format_exception,
@@ -33,6 +34,9 @@ class Powercut:
     def __init__(self, databases: Sequence[str] = ()) -> None:
         self.databases = databases
         self.steps: list[str] = []
+        # The requests that reached a provider in the current run, recovery
+        # included; for invariants.
+        self.sent: list[SentRequest] = []
 
     def run(
         self,
@@ -52,7 +56,7 @@ class Powercut:
         blocks, are refused, since on a real crash no further code runs. An
         exception that replaces the crash counts as the crash.
         """
-        runs = _Runs(self.databases, setup, scenario, recover, invariants)
+        runs = _Runs(self.databases, setup, scenario, recover, invariants, self.sent)
         steps = runs.run_once()
         self.steps = [step.label for step in steps]
         for index, step in enumerate(steps):
@@ -84,12 +88,14 @@ class _Runs:
         scenario: Action,
         recover: Action | None,
         invariants: Sequence[Action],
+        sent: list[SentRequest],
     ) -> None:
         self.databases = databases
         self.setup = setup
         self.scenario = scenario
         self.recover = recover
         self.invariants = invariants
+        self.sent = sent
         self.failures: dict[int | None, list[str]] = {}
         self.after_crash: dict[int, list[str]] = {}
 
@@ -118,6 +124,7 @@ class _Runs:
                 crashed = True
                 raise Crash(label)
 
+        self.sent.clear()
         _django_orm.reset(self.databases)
         if self.setup:
             self.setup()
@@ -126,8 +133,8 @@ class _Runs:
         try:
             with (
                 _django_orm.watch_writes(self.databases, before_effect, on_step),
-                _requests.watch_calls(before_effect, on_step),
-                _httpx.watch_calls(before_effect, on_step),
+                _requests.watch_calls(before_effect, on_step, self.sent.append),
+                _httpx.watch_calls(before_effect, on_step, self.sent.append),
             ):
                 self.scenario()
         except Crash:
@@ -151,7 +158,11 @@ class _Runs:
 
         if self.recover:
             try:
-                self.recover()
+                with (
+                    _requests.watch_calls(_ignore, _ignore, self.sent.append),
+                    _httpx.watch_calls(_ignore, _ignore, self.sent.append),
+                ):
+                    self.recover()
             except Exception as error:
                 fail(f"recover raised {format_exception(error)}")
                 return steps
@@ -163,6 +174,10 @@ class _Runs:
                 message = str(error).splitlines()[0] if str(error) else "failed"
                 fail(f"{invariant.__name__}: {message}")
         return steps
+
+
+def _ignore(label: str) -> None:
+    """Recovery is not crashed: its calls are recorded, but are not steps."""
 
 
 def _unusable_crash_run(
