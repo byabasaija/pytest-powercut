@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - In a Django project, tests without database access, such as scenarios that only make HTTP calls, no longer fail with "Database access not allowed". Following pytest-django, powercut uses no database unless the test has the `django_db` marker or a database fixture.
+- On Windows, the report no longer fails for code on a different drive from the working directory: such locations are shown as absolute paths.
 
 ## [0.1.1] - 2026-12-16
 
