@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Type hints and a `py.typed` marker. `Powercut`, `PowercutWarning` and `Crash` can be imported from `pytest_powercut`.
+- The test suite runs on PostgreSQL, MySQL, Windows and macOS.
+
 ### Fixed
 
 - In a Django project, tests without database access, such as scenarios that only make HTTP calls, no longer fail with "Database access not allowed". Following pytest-django, powercut uses no database unless the test has the `django_db` marker or a database fixture.
