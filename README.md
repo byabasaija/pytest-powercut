@@ -101,6 +101,37 @@ Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commit
 
 powercut is typed. To annotate the fixture, import its type: `from pytest_powercut import Powercut`.
 
+## Which invariants to write
+
+Most systems that call outside services need the same three rules. `pytest_powercut.invariants` provides each:
+
+```python
+from pytest_powercut.invariants import at_most_once, every_call_recorded, nothing_left
+
+PAYOUT = "POST https://provider.example/payouts"
+
+powercut.run(
+    setup=setup,
+    scenario=lambda: client.post("/loans/1/disburse/with-intent"),
+    recover=lambda: call_command("reconcile_payouts"),
+    invariants=[
+        # Nothing done twice: no payout sent twice for the same reference.
+        at_most_once(PAYOUT, key=lambda r: r.json()["reference"]),
+        # Nothing lost: every payout sent has a record.
+        every_call_recorded(
+            PAYOUT,
+            recorded=lambda r: Payout.objects.filter(
+                reference=r.json()["reference"]
+            ).exists(),
+        ),
+        # Nothing half done: no payout left pending after recovery.
+        nothing_left(lambda: Payout.objects.filter(status="pending")),
+    ],
+)
+```
+
+Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. `at_most_once` compares whole requests unless you give a `key`: pass the idempotency key when the body holds values generated per attempt. Write your own invariants for rules specific to your system.
+
 ## Writing a test
 
 - **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step.
