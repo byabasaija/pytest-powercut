@@ -1,0 +1,67 @@
+---
+name: powercut
+description: Write a pytest test that crashes code at every step and checks that nothing is lost or done twice. Use when Python code makes outside calls that must not be lost or repeated, such as payments, payouts, orders, emails, provisioning or syncing to another service, or when the user asks to test crash safety, idempotency, retries or reconciliation.
+---
+
+# Testing crash safety with powercut
+
+powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write, and before and after each HTTP request), then reruns it once per step, crashing there, running recovery and checking invariants. The failure report names each crash point that breaks a rule, with the line of code.
+
+Supported: the Django ORM, `requests` and `httpx.Client`. Not supported: async code, threads, SQLAlchemy.
+
+## Write the test
+
+```python
+import pytest
+from django.core.management import call_command
+from pytest_powercut.invariants import at_most_once, every_call_recorded, nothing_left
+
+from loans.models import Loan, Payout
+
+PAYOUT = "POST https://provider.example/payouts"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_disbursement_survives_crashes(client, provider, powercut):
+    def setup():
+        provider.reset()
+        Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+    powercut.run(
+        setup=setup,
+        scenario=lambda: client.post("/loans/1/disburse"),
+        recover=lambda: call_command("reconcile_payouts"),
+        invariants=[
+            at_most_once(PAYOUT, key=lambda r: r.json()["reference"]),
+            every_call_recorded(
+                PAYOUT,
+                recorded=lambda r: Payout.objects.filter(
+                    reference=r.json()["reference"]
+                ).exists(),
+            ),
+            nothing_left(lambda: Payout.objects.filter(status="pending")),
+        ],
+    )
+```
+
+- **`setup`** builds the starting state before every run. Create test data here, not in fixtures: the database is emptied before each run.
+- **`scenario`** is the operation under test, with no arguments.
+- **`recover`** is what the system runs after a restart: a reconciliation job, a scheduler task, a retry worker. Without one, most crash points fail, which may be the finding.
+- **`invariants`** are rules that hold however the scenario ended. Use the three helpers for the classic rules, and write plain functions that `assert` for rules specific to the system. `powercut.sent` lists the HTTP requests that reached a provider in the current run.
+
+## Rules that matter
+
+- Mark Django tests `@pytest.mark.django_db(transaction=True)`, so commits are real.
+- Fake providers at the HTTP level with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A mocked client or a patched `requests.post` makes no HTTP call, so powercut sees no step.
+- Reset all state in `setup`: caches, cached tokens, the fake's records.
+- If recovery only handles work that is minutes old, move the clock forward in `recover`, for example by patching `django.utils.timezone.now`.
+- Call a thread's target directly from the scenario.
+- Copy calls for the helpers from `powercut.steps` or the report, such as `"POST https://provider.example/payouts/{id}"`.
+
+## Check the test
+
+1. Run it. A failure names the crash point, the line, and the broken rule.
+2. Fix the code, typically by recording intent before the outside call and reconciling it in recovery, rather than by weakening the invariant.
+3. Confirm the test fails without the fix and passes with it. An invariant that never fails proves nothing.
+
+Full documentation: https://github.com/byabasaija/pytest-powercut

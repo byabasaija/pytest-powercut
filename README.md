@@ -140,6 +140,10 @@ Calls are matched as they appear in step labels; copy them from `powercut.steps`
 - **Call background work directly.** Threads are not supported: call a thread's target from the scenario.
 - **Check that your invariants can fail.** Pair each "nothing lost" rule with one that rules out a false success, such as "a payout marked succeeded was executed by the provider", and run the test once without your fix to see it fail.
 
+## For coding agents
+
+[`skills/powercut/SKILL.md`](https://github.com/byabasaija/pytest-powercut/blob/main/skills/powercut/SKILL.md) is an [Agent Skill](https://agentskills.io): it tells coding agents when to write a powercut test and how. To use it with Claude Code, copy the `skills/powercut` folder into your project's `.claude/skills/`.
+
 ## How it works
 
 1. The scenario runs once to discover its steps: after each database write, and before and after each HTTP request. Writes to a database other than `default` are labelled `on <alias>`.
