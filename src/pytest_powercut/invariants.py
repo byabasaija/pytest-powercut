@@ -56,6 +56,9 @@ def same_idempotency_key(
     `header="Idempotency-Key"`, or read it with `key`, which returns None when
     the request has none. A retry with a new key would be executed again, and
     an operation that reuses another's key would be dropped as a duplicate.
+    A retry with a new key is accepted after a request the provider rejected
+    with a 4xx status, which it did not execute, except 409, which providers
+    return while a request with the same key is still running.
     """
     if (header is None) == (key is None):
         raise TypeError("same_idempotency_key needs one of header or key")
@@ -73,7 +76,8 @@ def same_idempotency_key(
             operation, value = per(request), key_of(request)
             if value is None:
                 raise AssertionError(f"sent without a key for {_short(operation)}")
-            _add(keys.setdefault(operation, []), value)
+            if not _rejected(request):
+                _add(keys.setdefault(operation, []), value)
             _add(operations.setdefault(value, []), operation)
         for operation, values in keys.items():
             if len(values) > 1:
@@ -131,6 +135,11 @@ def _sent(call: str) -> list[SentRequest]:
         raise RuntimeError("powercut invariants only work inside powercut.run")
     checked_calls.get().add(call)
     return [request for request in sent if request.call == call]
+
+
+def _rejected(request: SentRequest) -> bool:
+    status = request.status_code
+    return status is not None and 400 <= status < 500 and status != 409
 
 
 def _add(values: list[Hashable], value: Hashable) -> None:
