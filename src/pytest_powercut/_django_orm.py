@@ -17,20 +17,72 @@ except ImportError:
 # INSERT also matches SQLite's "INSERT OR IGNORE INTO" and MySQL's
 # "INSERT IGNORE INTO", which Django emits for bulk_create(ignore_conflicts=True).
 WRITE = re.compile(
-    r"\s*(?:(INSERT)\s+(?:OR\s+\w+\s+|IGNORE\s+)?INTO|(UPDATE)|(DELETE)\s+FROM)"
-    r"\s+[\"`]?([\w.]+)",
+    r"(?:(INSERT)\s+(?:OR\s+\w+\s+|IGNORE\s+)?INTO|(REPLACE)\s+INTO|(MERGE)\s+INTO"
+    r"|(UPDATE)|(DELETE)\s+FROM)\s+[\"`]?([\w.]+)",
     re.I,
 )
+STATEMENTS = ("INSERT INTO", "REPLACE INTO", "MERGE INTO", "UPDATE", "DELETE FROM")
+COMMENTS = re.compile(r"(?:\s+|/\*.*?\*/|--[^\n]*)*", re.S)
+CTE_BODY = re.compile(r"\bAS\s+(?:NOT\s+)?(?:MATERIALIZED\s+)?\(", re.I)
 
 
 def write_effect(sql: str) -> str | None:
     """Describe a write as, for example, "INSERT INTO table", or return None."""
-    match = WRITE.match(sql)
-    if not match:
-        return None
-    insert, update, delete, table = match.groups()
-    statement = "INSERT INTO" if insert else "UPDATE" if update else "DELETE FROM"
-    return f"{statement} {table}"
+    for statement in _statements(sql):
+        match = WRITE.match(statement)
+        if match:
+            *statements, table = match.groups()
+            name = next(
+                name
+                for name, found in zip(STATEMENTS, statements, strict=True)
+                if found
+            )
+            return f"{name} {table}"
+    return None
+
+
+def _statements(sql: str) -> Iterator[str]:
+    """Yield the statement after any leading comments, preceded by the bodies
+    of its common table expressions, which can write in PostgreSQL."""
+    sql = _skip_comments(sql)
+    if not re.match(r"WITH\b", sql, re.I):
+        yield sql
+        return
+    position = 0
+    while body := CTE_BODY.search(sql, position):
+        end = _closing_parenthesis(sql, body.end() - 1)
+        yield from _statements(sql[body.end() : end])
+        rest = _skip_comments(sql[end + 1 :])
+        if not rest.startswith(","):
+            yield from _statements(rest)
+            return
+        position = len(sql) - len(rest) + 1
+
+
+def _skip_comments(sql: str) -> str:
+    match = COMMENTS.match(sql)
+    return sql[match.end() :] if match else sql
+
+
+def _closing_parenthesis(sql: str, start: int) -> int:
+    """Return the index of the parenthesis closing the one at start, skipping
+    quoted strings and names, or the end of sql if it is not closed."""
+    depth = 0
+    quote = None
+    for index in range(start, len(sql)):
+        char = sql[index]
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"`":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(sql)
 
 
 def _in_use() -> bool:

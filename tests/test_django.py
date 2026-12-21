@@ -85,6 +85,32 @@ def test_scenario_writes_are_steps_and_setup_writes_are_not(example):
     example.runpytest_subprocess("test_writes.py").assert_outcomes(passed=1)
 
 
+def test_raw_sql_writes_with_a_comment_are_steps(example):
+    example.makepyfile(
+        test_raw="""
+        import pytest
+        from django.db import connection
+
+        from loans.models import Loan
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_raw(powercut):
+            def setup():
+                Loan.objects.create(id=1, phone="+256700000001", amount=100)
+
+            def scenario():
+                with connection.cursor() as cursor:
+                    cursor.execute("/* reconcile */ UPDATE loans_loan SET balance = 1")
+
+            powercut.run(setup=setup, scenario=scenario)
+
+            assert powercut.steps == ["after UPDATE loans_loan"]
+        """
+    )
+    example.runpytest_subprocess("test_raw.py").assert_outcomes(passed=1)
+
+
 def test_steps_follow_the_order_of_writes_and_calls(example):
     example.makepyfile(
         test_steps="""
