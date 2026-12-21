@@ -8,7 +8,7 @@ function to pass in `invariants=`. The calls they check are matched by
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable
 
-from pytest_powercut._http import SentRequest, current_sent
+from pytest_powercut._http import SentRequest, current_sent, in_run_without_crash
 
 Invariant = Callable[[], None]
 
@@ -73,7 +73,15 @@ def _sent(call: str) -> list[SentRequest]:
     sent = current_sent.get(None)
     if sent is None:
         raise RuntimeError("powercut invariants only work inside powercut.run")
-    return [request for request in sent if request.call == call]
+    matching = [request for request in sent if request.call == call]
+    # A call that is never sent, such as one with a typo, would make the
+    # invariant hold at every crash point.
+    if not matching and in_run_without_crash.get():
+        calls = sorted({request.call for request in sent})
+        raise AssertionError(
+            f"not sent in the run without a crash; sent: {', '.join(calls) or 'none'}"
+        )
+    return matching
 
 
 def _short(value: object, limit: int = 60) -> str:

@@ -71,6 +71,48 @@ def test_helpers_check_only_their_call(project):
     project.runpytest().assert_outcomes(passed=1)
 
 
+def test_helpers_fail_when_their_call_is_never_sent(project):
+    project.makepyfile(
+        test_typo="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import at_most_once, every_call_recorded
+
+
+        def test_charge(powercut, provider):
+            def scenario():
+                requests.post(URL)
+                requests.get(URL)
+
+            powercut.run(
+                scenario=scenario,
+                invariants=[
+                    at_most_once("POST https://provider.test/charge"),
+                    every_call_recorded(
+                        "POST https://provider.test/charge", recorded=lambda r: True
+                    ),
+                ],
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    sent = "https://provider.test/charges"
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: failed without a crash",
+            "",
+            "no crash",
+            "  at_most_once POST https://provider.test/charge: not sent in the run "
+            f"without a crash; sent: GET {sent}, POST {sent}",
+            "  every_call_recorded POST https://provider.test/charge: not sent*",
+        ],
+        consecutive=True,
+    )
+
+
 def test_every_call_recorded_finds_a_request_without_a_record(project):
     project.makepyfile(
         test_lost="""
