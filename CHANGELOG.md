@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file. The format is b
 - A scenario without steps fails instead of passing. A provider faked with a mocked client or a patched `requests.post` makes no HTTP request, so powercut had nothing to crash and the test proved nothing.
 - `at_most_once` and `every_call_recorded` fail if their call is not sent in the run without a crash, and list the calls that were. A call with a typo matched no request, so the invariant held at every crash point.
 - An invariant without a `__name__`, such as a `functools.partial` or a callable object, is named in reports by its function or class. A failing one raised `AttributeError`, hiding the violation.
+- HTTP step labels replace short provider IDs, such as `pay_01f93c15`, with `{id}`: an optional prefix, then eight or more letters and digits. Such IDs, generated per run, made crash points fail as not reached.
 
 ## [0.2.0] - 2026-12-21
 
