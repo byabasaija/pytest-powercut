@@ -4,7 +4,8 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
-from pytest_powercut import _django_orm, _httpx, _requests
+from pytest_powercut import _django_orm, _effects, _httpx, _requests
+from pytest_powercut._effects import EffectCall, current_calls
 from pytest_powercut._http import SentRequest, checked_calls, current_sent
 from pytest_powercut._report import (
     Step,
@@ -31,9 +32,10 @@ class PowercutWarning(UserWarning):
 Action = Callable[[], object]
 
 NO_STEPS = (
-    "found no steps: the scenario made no database write or HTTP request. "
-    "A mocked client or a patched requests.post makes no HTTP request: "
-    "fake providers at the HTTP level instead"
+    "found no steps: the scenario made no database write, HTTP request or "
+    "call to a function in effects=. A mocked client or a patched "
+    "requests.post makes no HTTP request: fake providers at the HTTP level "
+    "instead, or name the function in effects="
 )
 
 
@@ -53,6 +55,8 @@ class Powercut:
         # The requests that reached a provider in the current run, recovery
         # included; for invariants.
         self.sent: list[SentRequest] = []
+        # The same for calls to the functions in effects=.
+        self.calls: list[EffectCall] = []
 
     def run(
         self,
@@ -61,6 +65,7 @@ class Powercut:
         setup: Action | None = None,
         recover: Action | None = None,
         invariants: Sequence[Action] = (),
+        effects: Sequence[str] = (),
     ) -> None:
         """Crash the scenario at every step and check the invariants each time.
 
@@ -69,15 +74,34 @@ class Powercut:
         crash: it finds the steps and checks the invariants hold without one.
         A scenario without steps fails, since there is nothing to crash.
 
-        Writes and HTTP calls attempted after the crash, such as in finally
-        blocks, are refused, since on a real crash no further code runs. An
-        exception that replaces the crash counts as the crash. An exception
-        from an invariant is reported under its crash point; in the run
-        without a crash, it is raised, as one from the scenario is.
+        `effects` names other functions with side effects, such as
+        "app.tasks.notify.delay", by dotted path where the code looks them
+        up, as for `mock.patch`. Each call to one is a step, as an HTTP call
+        is.
+
+        Writes, HTTP calls and effects attempted after the crash, such as in
+        finally blocks, are refused, since on a real crash no further code
+        runs. An exception that replaces the crash counts as the crash. An
+        exception from an invariant is reported under its crash point; in the
+        run without a crash, it is raised, as one from the scenario is.
         """
-        runs = _Runs(self.databases, setup, scenario, recover, invariants, self.sent)
+        try:
+            targets = _effects.resolve(effects)
+        except LookupError as error:
+            pytest.fail(str(error), pytrace=False)
+        runs = _Runs(
+            self.databases,
+            setup,
+            scenario,
+            recover,
+            invariants,
+            targets,
+            self.sent,
+            self.calls,
+        )
         checked: set[str] = set()
         sent_token = current_sent.set(self.sent)
+        calls_token = current_calls.set(self.calls)
         checked_token = checked_calls.set(checked)
         try:
             steps = runs.run_once()
@@ -88,6 +112,7 @@ class Powercut:
                 runs.run_once(index, steps[index].label)
         finally:
             current_sent.reset(sent_token)
+            current_calls.reset(calls_token)
             checked_calls.reset(checked_token)
 
         for index, events in runs.after_crash.items():
@@ -141,14 +166,18 @@ class _Runs:
         scenario: Action,
         recover: Action | None,
         invariants: Sequence[Action],
+        targets: Sequence[_effects.Target],
         sent: list[SentRequest],
+        calls: list[EffectCall],
     ) -> None:
         self.databases = databases
         self.setup = setup
         self.scenario = scenario
         self.recover = recover
         self.invariants = invariants
+        self.targets = targets
         self.sent = sent
+        self.calls = calls
         self.failures: dict[int | None, list[str]] = {}
         # Whether errors in crash runs raise instead of being reported.
         self.raise_errors = False
@@ -163,6 +192,7 @@ class _Runs:
             return self._run_once(crash_at, expected)
         finally:
             self.sent_calls.update(request.call for request in self.sent)
+            self.sent_calls.update(call.call for call in self.calls)
 
     def _run_once(self, crash_at: int | None, expected: str | None) -> list[Step]:
         steps: list[Step] = []
@@ -188,6 +218,7 @@ class _Runs:
                 raise Crash(label)
 
         self.sent.clear()
+        self.calls.clear()
         _django_orm.reset(self.databases)
         if self.setup:
             self.setup()
@@ -198,6 +229,7 @@ class _Runs:
                 _django_orm.watch_writes(self.databases, before_effect, on_step),
                 _requests.watch_calls(before_effect, on_step, self.sent.append),
                 _httpx.watch_calls(before_effect, on_step, self.sent.append),
+                _effects.watch(self.targets, before_effect, on_step, self.calls.append),
             ):
                 self.scenario()
         except Crash:
@@ -224,6 +256,7 @@ class _Runs:
                 with (
                     _requests.watch_calls(_ignore, _ignore, self.sent.append),
                     _httpx.watch_calls(_ignore, _ignore, self.sent.append),
+                    _effects.watch(self.targets, _ignore, _ignore, self.calls.append),
                 ):
                     self.recover()
             except Exception as error:

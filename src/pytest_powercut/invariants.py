@@ -2,39 +2,48 @@
 
 Nothing done twice, nothing lost, nothing left half done. Each returns a
 function to pass in `invariants=`. The calls they check are matched by
-`call`, as shown in step labels, such as "POST https://provider.example/payouts".
+`call`, as shown in step labels: an HTTP call such as
+"POST https://provider.example/payouts", whose records are `SentRequest`, or
+a function in `effects=` such as "app.sms.send", whose records are
+`EffectCall`.
 """
 
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable
+from typing import Any
 
+from pytest_powercut._effects import EffectCall, current_calls
 from pytest_powercut._http import SentRequest, checked_calls, current_sent
 
 Invariant = Callable[[], None]
+Record = SentRequest | EffectCall
 
 
 def at_most_once(
-    call: str, *, key: Callable[[SentRequest], Hashable] | None = None
+    call: str, *, key: Callable[[Any], Hashable] | None = None
 ) -> Invariant:
-    """Nothing done twice: no two sent requests for `call` share a key.
+    """Nothing done twice: no two sent requests or calls for `call` share a key.
 
     For a provider that executes every request it receives. One that
     deduplicates by idempotency key makes a retry safe: check
     `same_idempotency_key` instead.
 
-    The key defaults to the whole request: method, URL and body. When the
-    body holds values generated per attempt, such as a request ID, pass what
-    identifies the operation instead, for example
-    `key=lambda r: r.json()["reference"]`.
+    The key defaults to the whole request: method, URL and body, or for an
+    effect, its arguments. When they hold values generated per attempt, such
+    as a request ID, pass what identifies the operation instead, for example
+    `key=lambda r: r.json()["reference"]` or `key=lambda c: c.kwargs["phone"]`.
     """
-    key_of = key or (lambda request: (request.method, request.url, request.body))
+    key_of = key or _whole
 
     def check() -> None:
-        counts = Counter(key_of(request) for request in _sent(call))
+        records = _sent(call)
+        counts = Counter(key_of(record) for record in records)
         repeated = [(value, count) for value, count in counts.items() if count > 1]
         if repeated:
             value, count = repeated[0]
-            raise AssertionError(f"sent {count} times with key {_short(value)}")
+            raise AssertionError(
+                f"{_verb(records)} {count} times with key {_short(value)}"
+            )
 
     check.__name__ = f"at_most_once {call}"
     return check
@@ -43,9 +52,9 @@ def at_most_once(
 def same_idempotency_key(
     call: str,
     *,
-    per: Callable[[SentRequest], Hashable],
+    per: Callable[[Any], Hashable],
     header: str | None = None,
-    key: Callable[[SentRequest], Hashable | None] | None = None,
+    key: Callable[[Any], Hashable | None] | None = None,
 ) -> Invariant:
     """Nothing done twice, with a provider that deduplicates by idempotency
     key: every request for `call` has a key, each operation has one key, and
@@ -58,16 +67,19 @@ def same_idempotency_key(
     an operation that reuses another's key would be dropped as a duplicate.
     A retry with a new key is accepted after a request the provider rejected
     with a 4xx status, which it did not execute, except 409, which providers
-    return while a request with the same key is still running.
+    return while a request with the same key is still running. For an effect,
+    read the key with `key`.
     """
     if (header is None) == (key is None):
         raise TypeError("same_idempotency_key needs one of header or key")
 
-    def key_of(request: SentRequest) -> Hashable | None:
+    def key_of(record: Record) -> Hashable | None:
         if key is not None:
-            return key(request)
+            return key(record)
+        if isinstance(record, EffectCall):
+            raise TypeError(f"{call} is an effect, not an HTTP call: pass key=")
         assert header is not None  # checked above
-        return request.headers.get(header)
+        return record.headers.get(header)
 
     def check() -> None:
         keys: dict[Hashable, list[Hashable]] = {}
@@ -95,18 +107,18 @@ def same_idempotency_key(
     return check
 
 
-def every_call_recorded(
-    call: str, *, recorded: Callable[[SentRequest], object]
-) -> Invariant:
-    """Nothing lost: `recorded(request)` is true for every sent request for `call`."""
+def every_call_recorded(call: str, *, recorded: Callable[[Any], object]) -> Invariant:
+    """Nothing lost: `recorded(record)` is true for every sent request or call
+    for `call`."""
 
     def check() -> None:
-        sent = _sent(call)
-        missing = [request for request in sent if not recorded(request)]
+        records = _sent(call)
+        missing = [record for record in records if not recorded(record)]
         if missing:
             raise AssertionError(
-                f"{len(missing)} of {len(sent)} sent not recorded, "
-                f"such as {_short(missing[0].body)}"
+                f"{len(missing)} of {len(records)} "
+                f"{'calls' if _verb(records) == 'called' else 'sent'} not recorded, "
+                f"such as {_short(_content(missing[0]))}"
             )
 
     check.__name__ = f"every_call_recorded {call}"
@@ -129,16 +141,36 @@ def nothing_left(query: Callable[[], Iterable[object]]) -> Invariant:
     return check
 
 
-def _sent(call: str) -> list[SentRequest]:
+def _sent(call: str) -> list[Record]:
     sent = current_sent.get(None)
     if sent is None:
         raise RuntimeError("powercut invariants only work inside powercut.run")
     checked_calls.get().add(call)
-    return [request for request in sent if request.call == call]
+    records: list[Record] = [*sent, *current_calls.get()]
+    return [record for record in records if record.call == call]
 
 
-def _rejected(request: SentRequest) -> bool:
-    status = request.status_code
+def _whole(record: Record) -> Hashable:
+    if isinstance(record, EffectCall):
+        return _content(record)
+    return (record.method, record.url, record.body)
+
+
+def _content(record: Record) -> object:
+    """The body of a request, or the arguments of a call as written."""
+    if isinstance(record, SentRequest):
+        return record.body
+    arguments = [repr(value) for value in record.args]
+    arguments += [f"{name}={value!r}" for name, value in record.kwargs.items()]
+    return f"({', '.join(arguments)})"
+
+
+def _verb(records: list[Record]) -> str:
+    return "called" if records and isinstance(records[0], EffectCall) else "sent"
+
+
+def _rejected(record: Record) -> bool:
+    status = getattr(record, "status_code", None)
     return status is not None and 400 <= status < 500 and status != 409
 
 

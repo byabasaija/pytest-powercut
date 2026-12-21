@@ -89,18 +89,20 @@ Requires Python 3.11+ and pytest 8+. powercut has no other dependencies; it hook
 The `powercut` fixture has one method:
 
 ```python
-powercut.run(scenario, *, setup=None, recover=None, invariants=())
+powercut.run(scenario, *, setup=None, recover=None, invariants=(), effects=())
 ```
 
 - **`scenario`**: the operation under test, as a function with no arguments.
 - **`setup`**: builds the starting state. It runs before every run, after the database is emptied.
 - **`recover`**: what your system runs after a restart, such as a reconciliation job.
 - **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending.
+- **`effects`**: dotted paths of other functions with side effects, such as a task queue or an SMS client, to crash before and after each call. See [Other side effects](#other-side-effects).
 
-It has two attributes to read:
+It has three attributes to read:
 
 - **`powercut.steps`**: the labels of the steps found in the run without a crash, such as `"after INSERT INTO loans_payout"` or `"before POST https://provider.example/payouts"`. Copy calls for the ready-made invariants from here.
 - **`powercut.sent`**: the HTTP requests that reached a provider in the current run, recovery included. Read it in invariants: once `run` returns, it holds only the last run's requests. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `headers`, `body`, `json()` and the response's `status_code`, which is `None` when sending raised after connecting, such as on a timeout. Requests that failed to connect, such as a refused connection, are left out. A request that reached the provider was not necessarily executed: the provider may have rejected it, or deduplicated a retry by its idempotency key. One that timed out may have been executed all the same.
+- **`powercut.calls`**: the same for calls to the functions in `effects`. Each has `call` (its dotted path), `args`, `kwargs` and `exception`, which is what the call raised, or `None` if it returned. A call that raised is still recorded, since it may have taken effect.
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
@@ -153,6 +155,30 @@ same_idempotency_key(
 
 Write your own invariants for rules specific to your system.
 
+## Other side effects
+
+Database writes and HTTP calls are found on their own. Name other functions with side effects in `effects`, such as a task queue, an email sender or an SMS client that does not use `requests` or `httpx`:
+
+```python
+from pytest_powercut.invariants import at_most_once
+
+powercut.run(
+    setup=setup,
+    scenario=lambda: client.post("/loans/1/disburse"),
+    recover=reconcile,
+    effects=["loans.tasks.notify_borrower.delay", "loans.sms.send"],
+    invariants=[
+        at_most_once("loans.sms.send", key=lambda c: c.kwargs["phone"]),
+    ],
+)
+```
+
+Each call is a step, before and after, such as `"before loans.sms.send"` and `"after loans.sms.send (result lost)"`, and is refused after a crash. Calls in `recover()` are recorded but are not crashed.
+
+Name a function where your code looks it up, as with `mock.patch`: if `loans/views.py` does `from loans.sms import send`, name `loans.views.send`. Functions, methods, class and static methods, and methods of an object, such as a Celery task's `delay`, are supported. A path that cannot be found fails the test.
+
+The ready-made invariants check effects by their path. `at_most_once` compares the arguments unless you give a `key`, and `same_idempotency_key` reads the key with `key`, as an effect has no headers.
+
 ## Writing a test
 
 - **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step. A scenario without steps fails, as it would prove nothing.
@@ -177,15 +203,15 @@ The run without a crash still runs first, to find the steps. In crash point 2, a
 
 ## How it works
 
-1. The scenario runs once to discover its steps: after each database write, after each commit of a transaction that wrote, and before and after each HTTP request. Writes and commits on a database other than `default` are labelled `on <alias>`.
+1. The scenario runs once to discover its steps: after each database write, after each commit of a transaction that wrote, and before and after each HTTP request and each call to a function in `effects`. Writes and commits on a database other than `default` are labelled `on <alias>`.
 2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back, and `on_commit` callbacks of a transaction committed at the crash do not run.
-3. Until the scenario has unwound, further writes, commits and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
+3. Until the scenario has unwound, further writes, commits, HTTP calls and effects are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
 4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step. An error in `recover()` is reported the same way, with the line that raised it. So is an error other than a failed assertion in an invariant, except in the run without a crash, where it is raised as usual, since it most likely means a bug in the test.
 
 ## Limitations
 
 - Supports the Django ORM, `requests` and `httpx.Client`. Async code, `httpx.AsyncClient` and SQLAlchemy are not supported yet.
-- Only database writes, commits and HTTP calls are steps. Other side effects, such as files, email or task queues, are neither crash points nor refused after a crash.
+- Only database writes, commits, HTTP calls and the functions named in `effects` are steps. Other side effects, such as writing files, are neither crash points nor refused after a crash.
 - One crash per run: recovery itself is not crashed.
 - Threads and concurrent requests are not supported.
 - Scenarios must take the same steps on every run. Crash points a run does not reach are reported.
