@@ -34,7 +34,7 @@ def test_example_fails_the_naive_disbursement_only(example):
     )
     result.stdout.fnmatch_lines(
         [
-            "powercut: 2 of 4 crash points failed",
+            "powercut: 2 of 4 crash points failed; 1 of 1 timeouts failed",
             "",
             "step 2/4: crash after POST https://provider.example/payouts "
             "(response lost)",
@@ -47,6 +47,13 @@ def test_example_fails_the_naive_disbursement_only(example):
             "  at loans?services.py:*, in disburse_naive",
             "    loan.save()",
             "  payout_is_recorded: executed ['loan-1'], recorded []",
+            "",
+            "timeout 1/1: POST https://provider.example/payouts "
+            "timed out after reaching the provider",
+            "  at loans?provider.py:*, in send_payout",
+            "    response = requests.post(",
+            "  payout_is_recorded: executed ['loan-1'], recorded []",
+            "  balance_matches_payouts: balance 0.00, executed 100.00",
         ],
         consecutive=True,
     )

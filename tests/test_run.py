@@ -43,6 +43,7 @@ def test_runs_without_a_crash_then_once_per_step(project):
                 setup=lambda: calls.append("setup"),
                 scenario=scenario,
                 recover=lambda: calls.append("recover"),
+                timeouts=False,
             )
 
             assert calls == ["setup", "scenario", "recover"] * 3
@@ -71,7 +72,8 @@ def test_report_groups_violations_by_crash_point(project):
         """
         def test_charge(powercut, setup, charge, charges_are_recorded):
             powercut.run(
-                setup=setup, scenario=charge, invariants=[charges_are_recorded]
+                setup=setup, scenario=charge, invariants=[charges_are_recorded],
+                timeouts=False,
             )
         """
     )
@@ -177,7 +179,8 @@ def test_reports_a_crash_caught_by_the_code_under_test(project):
                     pass
 
             powercut.run(
-                setup=setup, scenario=scenario, invariants=[charges_are_recorded]
+                setup=setup, scenario=scenario, invariants=[charges_are_recorded],
+                timeouts=False,
             )
         """
     )
@@ -203,7 +206,8 @@ def test_reports_an_error_in_an_invariant_under_its_crash_point(project):
                 assert ledger[0] == "charge"
 
             powercut.run(
-                setup=setup, scenario=charge, invariants=[first_charge_recorded]
+                setup=setup, scenario=charge, invariants=[first_charge_recorded],
+                timeouts=False,
             )
         """
     )
@@ -263,7 +267,7 @@ def test_reports_crash_points_a_run_ends_before(project):
                 if len(runs) == 1:
                     requests.get(URL)
 
-            powercut.run(scenario=scenario)
+            powercut.run(scenario=scenario, timeouts=False)
         """
     )
     result = project.runpytest()
@@ -298,7 +302,7 @@ def test_reports_crash_points_where_a_run_reaches_another_step(project):
                 else:
                     requests.get(URL)
 
-            powercut.run(scenario=scenario)
+            powercut.run(scenario=scenario, timeouts=False)
         """
     )
     result = project.runpytest()
@@ -401,7 +405,9 @@ def test_records_and_refuses_httpx_calls(project):
                     finally:
                         client.delete(URL)
 
-            powercut.run(setup=lambda: received.append([]), scenario=scenario)
+            powercut.run(
+                setup=lambda: received.append([]), scenario=scenario, timeouts=False
+            )
 
             assert powercut.steps == [
                 f"before POST {URL}",
@@ -462,6 +468,7 @@ def test_reports_an_error_in_recovery_and_checks_the_next_crash_point(project):
                 scenario=charge,
                 recover=recover,
                 invariants=[charges_are_recorded],
+                timeouts=False,
             )
         """
     )
@@ -617,6 +624,7 @@ def test_records_the_requests_that_reached_the_provider(project):
                 scenario=lambda: requests.post(URL, json={"reference": "c-1"}),
                 recover=lambda: requests.get(URL),
                 invariants=[record],
+                timeouts=False,
             )
 
             post = (f"POST {URL}", b'{"reference": "c-1"}')
@@ -646,7 +654,7 @@ def test_records_httpx_requests(project):
                         headers={"Idempotency-Key": "order-7"},
                     )
 
-            powercut.run(scenario=scenario)
+            powercut.run(scenario=scenario, timeouts=False)
 
             [request] = powercut.sent
             assert request.call == "POST https://provider.test/orders"

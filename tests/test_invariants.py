@@ -29,6 +29,7 @@ def test_at_most_once_finds_a_request_repeated_by_recovery(project):
                     at_most_once(f"POST {URL}"),
                     at_most_once(f"POST {URL}", key=lambda r: r.json()["reference"]),
                 ],
+                timeouts=False,
             )
         """
     )
@@ -393,6 +394,7 @@ def test_nothing_left_finds_work_left_half_done(project):
                 setup=setup,
                 scenario=charge,
                 invariants=[nothing_left(lambda: [e for e in ledger if e != "done"])],
+                timeouts=False,
             )
         """
     )

@@ -2,8 +2,9 @@ import os
 import sysconfig
 import traceback
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 LIBRARY_PATHS = (
     *{sysconfig.get_path(name) for name in ("stdlib", "platstdlib", "purelib")},
@@ -16,6 +17,16 @@ LIBRARY_PATHS = (
 class Step:
     label: str
     frame: traceback.FrameSummary | None
+
+
+@dataclass(frozen=True)
+class Point:
+    """Where a run crashes, or which HTTP call times out, by index in the
+    steps or HTTP calls of the run without a crash."""
+
+    kind: Literal["crash", "timeout"]
+    index: int
+    label: str = field(compare=False)
 
 
 def project_frame() -> traceback.FrameSummary | None:
@@ -53,21 +64,25 @@ def format_exception(error: BaseException) -> str:
 
 def format_report(
     steps: Sequence[Step],
-    failures: Mapping[int | None, Sequence[str]],
+    calls: Sequence[Step],
+    failures: Mapping[Point | None, Sequence[str]],
     never_sent: Sequence[str] = (),
     list_steps: bool = False,
 ) -> str:
-    """Describe failures, keyed by crash point index or None for no crash,
+    """Describe failures, keyed by point or None for the run without a crash,
     and calls that invariants check but no run sent. With list_steps, end
-    with every step, the failing ones marked."""
-    crash_points = sorted(index for index in failures if index is not None)
+    with every step and HTTP call, the failing ones marked."""
+    crashes = sorted(p.index for p in failures if p and p.kind == "crash")
+    timeouts = sorted(p.index for p in failures if p and p.kind == "timeout")
     summary = []
     if never_sent:
         summary.append("invariants check calls never sent")
     if None in failures:
         summary.append("failed without a crash")
-    if crash_points:
-        summary.append(f"{len(crash_points)} of {len(steps)} crash points failed")
+    if crashes:
+        summary.append(f"{len(crashes)} of {len(steps)} crash points failed")
+    if timeouts:
+        summary.append(f"{len(timeouts)} of {len(calls)} timeouts failed")
     lines = [f"powercut: {'; '.join(summary)}"]
 
     if never_sent:
@@ -78,19 +93,45 @@ def format_report(
         lines += ["", "no crash"]
         lines += [f"  {message}" for message in failures[None]]
 
-    for index in crash_points:
+    for index in crashes:
         step = steps[index]
-        lines += ["", f"step {index + 1}/{len(steps)}: crash {step.label}"]
-        if step.frame:
-            lines.append(f"  at {format_location(step.frame)}")
-            if step.frame.line:
-                lines.append(f"    {step.frame.line}")
-        lines += [f"  {message}" for message in failures[index]]
+        title = f"step {index + 1}/{len(steps)}: crash {step.label}"
+        lines += _section(title, step, failures[Point("crash", index, step.label)])
 
-    if list_steps and steps:
-        lines += ["", "steps"]
-        for index, step in enumerate(steps):
-            mark = "  (failed)" if index in failures else ""
-            lines.append(f"  {index + 1}. {step.label}{mark}")
+    for index in timeouts:
+        call = calls[index]
+        title = (
+            f"timeout {index + 1}/{len(calls)}: {call.label} "
+            "timed out after reaching the provider"
+        )
+        lines += _section(title, call, failures[Point("timeout", index, call.label)])
+
+    if list_steps:
+        lines += _listing("steps", steps, "crash", failures)
+        lines += _listing("timeouts", calls, "timeout", failures)
 
     return "\n".join(lines)
+
+
+def _section(title: str, step: Step, messages: Sequence[str]) -> list[str]:
+    lines = ["", title]
+    if step.frame:
+        lines.append(f"  at {format_location(step.frame)}")
+        if step.frame.line:
+            lines.append(f"    {step.frame.line}")
+    return lines + [f"  {message}" for message in messages]
+
+
+def _listing(
+    title: str,
+    steps: Sequence[Step],
+    kind: Literal["crash", "timeout"],
+    failures: Mapping[Point | None, Sequence[str]],
+) -> list[str]:
+    if not steps:
+        return []
+    lines = ["", title]
+    for index, step in enumerate(steps):
+        failed = Point(kind, index, step.label) in failures
+        lines.append(f"  {index + 1}. {step.label}{'  (failed)' if failed else ''}")
+    return lines

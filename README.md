@@ -9,7 +9,7 @@
 
 A payout, a checkout or a signup takes several steps: save a row, call a provider, save again. If the process dies between two of them, a payment can be executed with no record of it, or executed twice on retry. A database rollback cannot help: it only undoes your own database.
 
-powercut is a pytest plugin. It finds every step your code takes, crashes at each one in turn, runs your recovery, and checks the rules you give it.
+powercut is a pytest plugin. It finds every step your code takes, crashes at each one in turn, runs your recovery, and checks the rules you give it. It also makes each HTTP call time out after reaching the provider, the failure your code's own error handling has to survive.
 
 > **Status:** alpha. The API may change before 1.0.
 
@@ -61,7 +61,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 ```
 
 ```
-powercut: 2 of 4 crash points failed
+powercut: 2 of 4 crash points failed; 1 of 1 timeouts failed
 
 step 2/4: crash after POST https://provider.example/payouts (response lost)
   at loans/provider.py:9, in send_payout
@@ -72,9 +72,14 @@ step 3/4: crash after UPDATE loans_loan
   at loans/services.py:20, in disburse_naive
     loan.save()
   payout_is_recorded: executed ['loan-1'], recorded []
+
+timeout 1/1: POST https://provider.example/payouts timed out after reaching the provider
+  at loans/provider.py:9, in send_payout
+    response = requests.post(
+  payout_is_recorded: executed ['loan-1'], recorded []
 ```
 
-Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point. Both versions are in [`example/`](https://github.com/byabasaija/pytest-powercut/tree/main/example).
+Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point and timeout. Both versions are in [`example/`](https://github.com/byabasaija/pytest-powercut/tree/main/example).
 
 ## Installation
 
@@ -89,7 +94,9 @@ Requires Python 3.11+ and pytest 8+. powercut has no other dependencies; it hook
 The `powercut` fixture has one method:
 
 ```python
-powercut.run(scenario, *, setup=None, recover=None, invariants=(), effects=())
+powercut.run(
+    scenario, *, setup=None, recover=None, invariants=(), effects=(), timeouts=True
+)
 ```
 
 - **`scenario`**: the operation under test, as a function with no arguments.
@@ -97,6 +104,7 @@ powercut.run(scenario, *, setup=None, recover=None, invariants=(), effects=())
 - **`recover`**: what your system runs after a restart, such as a reconciliation job.
 - **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending.
 - **`effects`**: dotted paths of other functions with side effects, such as a task queue or an SMS client, to crash before and after each call. See [Other side effects](#other-side-effects).
+- **`timeouts`**: whether to add a timeout run at each HTTP call. See [Timeouts](#timeouts).
 
 It has three attributes to read:
 
@@ -179,6 +187,20 @@ Name a function where your code looks it up, as with `mock.patch`: if `loans/vie
 
 The ready-made invariants check effects by their path. `at_most_once` compares the arguments unless you give a `key`, and `same_idempotency_key` reads the key with `key`, as an effect has no headers.
 
+## Timeouts
+
+The most common failure with an outside provider is not a crash: the request reaches the provider, which executes it, but the response is lost to a timeout, and your code keeps running. Its error handling then decides what happens: it may retry with a new idempotency key, mark a payout failed although it was executed, or leave it pending.
+
+So besides the crash points, powercut runs the scenario once per HTTP call found in the run without a crash. At that call, the request reaches your fake provider, then your code gets `requests.exceptions.ReadTimeout` or `httpx.ReadTimeout` instead of the response. The scenario goes on: later writes and calls are not refused. Then `recover()` runs and the invariants are checked. In `powercut.sent`, the request has `status_code` `None`.
+
+An exception the timeout leads to, such as a view that lets it become a 500 error, ends the scenario as it would end a real request, and is not a failure. Timeout runs are reported apart from crash points:
+
+```
+timeout 1/1: POST https://provider.example/payouts timed out after reaching the provider
+```
+
+Pass `timeouts=False` to leave them out, for example when the code under test makes no call whose response matters. A timeout before the request reaches the provider, such as a connection timeout, is not simulated: the provider has executed nothing, so it is an ordinary error, which a fake provider can raise.
+
 ## Writing a test
 
 - **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step. A scenario without steps fails, as it would prove nothing.
@@ -189,13 +211,13 @@ The ready-made invariants check effects by their path. `at_most_once` compares t
 
 ## Debugging a crash point
 
-Run pytest with `-v` to end each report with every step, the failing ones marked. To debug one crash point, run only it:
+Run pytest with `-v` to end each report with every step and timeout, the failing ones marked. To debug one crash point, run only it:
 
 ```sh
 pytest tests/test_disburse.py --powercut-step 2 --pdb
 ```
 
-The run without a crash still runs first, to find the steps. In crash point 2, a failed invariant or an error in an invariant or `recover()` then raises where it happens instead of going into the report, so `--pdb` stops there, and breakpoints in your code are reached once.
+The run without a crash still runs first, to find the steps. In crash point 2, a failed invariant or an error in an invariant or `recover()` then raises where it happens instead of going into the report, so `--pdb` stops there, and breakpoints in your code are reached once. To debug a timeout run, use `--powercut-timeout N` instead.
 
 ## For coding agents
 
@@ -206,13 +228,14 @@ The run without a crash still runs first, to find the steps. In crash point 2, a
 1. The scenario runs once to discover its steps: after each database write, after each commit of a transaction that wrote, and before and after each HTTP request and each call to a function in `effects`. Writes and commits on a database other than `default` are labelled `on <alias>`.
 2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back, and `on_commit` callbacks of a transaction committed at the crash do not run.
 3. Until the scenario has unwound, further writes, commits, HTTP calls and effects are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
-4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step. An error in `recover()` is reported the same way, with the line that raised it. So is an error other than a failed assertion in an invariant, except in the run without a crash, where it is raised as usual, since it most likely means a bug in the test.
+4. Then each HTTP call gets a timeout run: the request reaches the provider, the code gets a read timeout instead of the response, and the scenario goes on.
+5. After each crash or timeout, `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step. An error in `recover()` is reported the same way, with the line that raised it. So is an error other than a failed assertion in an invariant, except in the run without a crash, where it is raised as usual, since it most likely means a bug in the test.
 
 ## Limitations
 
 - Supports the Django ORM, `requests` and `httpx.Client`. Async code, `httpx.AsyncClient` and SQLAlchemy are not supported yet.
 - Only database writes, commits, HTTP calls and the functions named in `effects` are steps. Other side effects, such as writing files, are neither crash points nor refused after a crash.
-- One crash per run: recovery itself is not crashed.
+- One crash or timeout per run: recovery itself is not crashed, and its calls do not time out.
 - Threads and concurrent requests are not supported.
 - Scenarios must take the same steps on every run. Crash points a run does not reach are reported.
 - Each run starts from an empty database, so create test data in `setup`, not in fixtures. Emptying it also removes rows created by data migrations, such as seeded reference data: create those in `setup` too. Content types and permissions are recreated.
