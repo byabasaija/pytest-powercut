@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 import pytest
 
 from pytest_powercut import _django_orm, _httpx, _requests
-from pytest_powercut._http import SentRequest, current_sent
+from pytest_powercut._http import SentRequest, current_sent, in_run_without_crash
 from pytest_powercut._report import (
     Step,
     format_exception,
@@ -180,12 +180,16 @@ class _Runs:
                 fail(f"recover raised {format_exception(error)}")
                 return steps
 
-        for invariant in self.invariants:
-            try:
-                invariant()
-            except AssertionError as error:
-                message = str(error).splitlines()[0] if str(error) else "failed"
-                fail(f"{invariant.__name__}: {message}")
+        token = in_run_without_crash.set(crash_at is None)
+        try:
+            for invariant in self.invariants:
+                try:
+                    invariant()
+                except AssertionError as error:
+                    message = str(error).splitlines()[0] if str(error) else "failed"
+                    fail(f"{invariant.__name__}: {message}")
+        finally:
+            in_run_without_crash.reset(token)
         return steps
 
 

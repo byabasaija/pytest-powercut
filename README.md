@@ -130,7 +130,7 @@ powercut.run(
 )
 ```
 
-Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. `at_most_once` compares whole requests unless you give a `key`: pass the idempotency key when the body holds values generated per attempt. Write your own invariants for rules specific to your system.
+Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. A helper fails if its call is not sent in the run without a crash, so a call with a typo cannot make it pass. `at_most_once` compares whole requests unless you give a `key`: pass the idempotency key when the body holds values generated per attempt. Write your own invariants for rules specific to your system.
 
 ## Writing a test
 
