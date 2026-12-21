@@ -135,6 +135,8 @@ Calls are matched as they appear in step labels; copy them from `powercut.steps`
 If the provider deduplicates by idempotency key, a retry is safe, and the rule is about keys: every request has one, every retry reuses its operation's key, and no two operations share a key, or the provider drops the second as a duplicate. Check it with `same_idempotency_key` instead of `at_most_once`:
 
 ```python
+from pytest_powercut.invariants import same_idempotency_key
+
 same_idempotency_key(
     PAYOUT,
     header="Idempotency-Key",
@@ -142,7 +144,7 @@ same_idempotency_key(
 )
 ```
 
-`per` identifies the operation. For a key sent in the body, pass `key=lambda r: r.json().get("idempotency_key")` instead of `header`.
+`per` identifies the operation. For a key sent in the body, pass `key=lambda r: r.json().get("idempotency_key")` instead of `header`. After a request the provider rejected with a 4xx status, which it did not execute, a retry with a new key is accepted; 409, which providers return while a request with the same key is still running, is not a rejection.
 
 Write your own invariants for rules specific to your system.
 
