@@ -130,7 +130,7 @@ powercut.run(
 )
 ```
 
-Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. A helper fails if its call is not sent in the run without a crash, so a call with a typo cannot make it pass. `at_most_once` checks that nothing is sent twice, the rule for a provider that executes every request it receives. It compares whole requests unless you give a `key`: pass what identifies the operation when the body holds values generated per attempt.
+Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. The test fails if a helper's call is sent in no run, recovery included, so a call with a typo cannot make it pass. `at_most_once` checks that nothing is sent twice, the rule for a provider that executes every request it receives. It compares whole requests unless you give a `key`: pass what identifies the operation when the body holds values generated per attempt.
 
 If the provider deduplicates by idempotency key, a retry is safe, and the rule is about keys: every request has one, every retry reuses its operation's key, and no two operations share a key, or the provider drops the second as a duplicate. Check it with `same_idempotency_key` instead of `at_most_once`:
 

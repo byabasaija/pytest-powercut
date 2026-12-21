@@ -40,10 +40,9 @@ OnSent = Callable[[SentRequest], None]
 
 # The sent requests of the current powercut.run, for ready-made invariants.
 current_sent: ContextVar[list[SentRequest]] = ContextVar("current_sent")
-# Whether the current run has no crash, in which every call is sent.
-in_run_without_crash: ContextVar[bool] = ContextVar(
-    "in_run_without_crash", default=False
-)
+# The calls ready-made invariants of the current powercut.run checked, to
+# report those never sent in any run.
+checked_calls: ContextVar[set[str]] = ContextVar("checked_calls")
 
 # Path segments that are likely generated per run: UUIDs, numbers, long
 # tokens, and provider IDs such as "pay_01f93c15": an optional prefix, then

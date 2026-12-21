@@ -52,16 +52,25 @@ def format_exception(error: BaseException) -> str:
 
 
 def format_report(
-    steps: Sequence[Step], failures: Mapping[int | None, Sequence[str]]
+    steps: Sequence[Step],
+    failures: Mapping[int | None, Sequence[str]],
+    never_sent: Sequence[str] = (),
 ) -> str:
-    """Describe failures, keyed by crash point index or None for no crash."""
+    """Describe failures, keyed by crash point index or None for no crash,
+    and calls that invariants check but no run sent."""
     crash_points = sorted(index for index in failures if index is not None)
     summary = []
+    if never_sent:
+        summary.append("invariants check calls never sent")
     if None in failures:
         summary.append("failed without a crash")
     if crash_points:
         summary.append(f"{len(crash_points)} of {len(steps)} crash points failed")
     lines = [f"powercut: {'; '.join(summary)}"]
+
+    if never_sent:
+        lines += ["", "never sent"]
+        lines += [f"  {message}" for message in never_sent]
 
     if None in failures:
         lines += ["", "no crash"]

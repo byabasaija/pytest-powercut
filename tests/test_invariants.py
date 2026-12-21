@@ -235,15 +235,44 @@ def test_helpers_fail_when_their_call_is_never_sent(project):
     sent = "https://provider.test/charges"
     result.stdout.fnmatch_lines(
         [
-            "powercut: failed without a crash",
+            "powercut: invariants check calls never sent",
             "",
-            "no crash",
-            "  at_most_once POST https://provider.test/charge: not sent in the run "
-            f"without a crash; sent: GET {sent}, POST {sent}",
-            "  every_call_recorded POST https://provider.test/charge: not sent*",
+            "never sent",
+            "  POST https://provider.test/charge: checked by an invariant, but sent "
+            f"in no run; sent: GET {sent}, POST {sent}",
         ],
         consecutive=True,
     )
+
+
+def test_helpers_accept_a_call_sent_only_by_recovery(project):
+    project.makepyfile(
+        test_void="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import at_most_once
+
+
+        def test_void(powercut, provider, setup, ledger):
+            def scenario():
+                ledger.append("pending")
+                requests.post(URL)
+                ledger.clear()
+
+            def recover():
+                if ledger:
+                    requests.get(URL)
+
+            powercut.run(
+                setup=setup,
+                scenario=scenario,
+                recover=recover,
+                invariants=[at_most_once(f"GET {URL}")],
+            )
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
 
 
 def test_every_call_recorded_finds_a_request_without_a_record(project):

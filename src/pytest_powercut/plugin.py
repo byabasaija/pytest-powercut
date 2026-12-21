@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 import pytest
 
 from pytest_powercut import _django_orm, _httpx, _requests
-from pytest_powercut._http import SentRequest, current_sent, in_run_without_crash
+from pytest_powercut._http import SentRequest, checked_calls, current_sent
 from pytest_powercut._report import (
     Step,
     format_exception,
@@ -65,7 +65,9 @@ class Powercut:
         exception that replaces the crash counts as the crash.
         """
         runs = _Runs(self.databases, setup, scenario, recover, invariants, self.sent)
-        token = current_sent.set(self.sent)
+        checked: set[str] = set()
+        sent_token = current_sent.set(self.sent)
+        checked_token = checked_calls.set(checked)
         try:
             steps = runs.run_once()
             self.steps = [step.label for step in steps]
@@ -74,7 +76,8 @@ class Powercut:
             for index, step in enumerate(steps):
                 runs.run_once(index, step.label)
         finally:
-            current_sent.reset(token)
+            current_sent.reset(sent_token)
+            checked_calls.reset(checked_token)
 
         for index, events in runs.after_crash.items():
             if index in runs.failures:
@@ -88,8 +91,16 @@ class Powercut:
                     stacklevel=2,
                 )
 
-        if runs.failures:
-            pytest.fail(format_report(steps, runs.failures), pytrace=False)
+        # A call no run sends, such as one with a typo, would make the
+        # invariants that check it hold at every crash point.
+        sent_calls = sorted(runs.sent_calls)
+        never_sent = [
+            f"{call}: checked by an invariant, but sent in no run; "
+            f"sent: {', '.join(sent_calls) or 'none'}"
+            for call in sorted(checked - runs.sent_calls)
+        ]
+        if runs.failures or never_sent:
+            pytest.fail(format_report(steps, runs.failures, never_sent), pytrace=False)
 
 
 class _Runs:
@@ -111,11 +122,19 @@ class _Runs:
         self.invariants = invariants
         self.sent = sent
         self.failures: dict[int | None, list[str]] = {}
+        # The calls sent in any run, recovery included.
+        self.sent_calls: set[str] = set()
         self.after_crash: dict[int, list[str]] = {}
 
     def run_once(
         self, crash_at: int | None = None, expected: str | None = None
     ) -> list[Step]:
+        try:
+            return self._run_once(crash_at, expected)
+        finally:
+            self.sent_calls.update(request.call for request in self.sent)
+
+    def _run_once(self, crash_at: int | None, expected: str | None) -> list[Step]:
         steps: list[Step] = []
         crashed = False
 
@@ -181,16 +200,12 @@ class _Runs:
                 fail(f"recover raised {format_exception(error)}")
                 return steps
 
-        token = in_run_without_crash.set(crash_at is None)
-        try:
-            for invariant in self.invariants:
-                try:
-                    invariant()
-                except AssertionError as error:
-                    message = str(error).splitlines()[0] if str(error) else "failed"
-                    fail(f"{_name(invariant)}: {message}")
-        finally:
-            in_run_without_crash.reset(token)
+        for invariant in self.invariants:
+            try:
+                invariant()
+            except AssertionError as error:
+                message = str(error).splitlines()[0] if str(error) else "failed"
+                fail(f"{_name(invariant)}: {message}")
         return steps
 
 
