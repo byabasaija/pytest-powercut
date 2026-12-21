@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Writes that start with a comment, MySQL and SQLite's `REPLACE INTO`, PostgreSQL's `MERGE INTO`, and writes in a `WITH` statement, in its main statement or in a common table expression, are steps. They ran without a crash point and were not refused after a crash.
+
 ## [0.3.0] - 2026-12-22
 
 Tests that passed with 0.2.0 may fail or report differently: commits are new steps, so step lists and reports change; a scenario without steps fails; a ready-made invariant whose call is never sent fails; and requests that time out appear in `powercut.sent`. Each such failure points to a test that proved less than it seemed.
@@ -59,6 +65,7 @@ Initial release.
 - A failure report grouped by crash point, with the line of code that performed each step. Crash points a run does not reach, and crashes caught by the code under test, are reported.
 - Between runs, the databases the test may use are flushed as Django's transactional tests do.
 
+[Unreleased]: https://github.com/byabasaija/pytest-powercut/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/byabasaija/pytest-powercut/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/byabasaija/pytest-powercut/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/byabasaija/pytest-powercut/compare/v0.1.0...v0.1.1
