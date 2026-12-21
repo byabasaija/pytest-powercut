@@ -169,6 +169,64 @@ def test_same_idempotency_key_finds_a_missing_or_shared_key(project):
     )
 
 
+def test_same_idempotency_key_accepts_a_new_key_after_a_rejection(project):
+    project.makepyfile(
+        test_rejected="""
+        import pytest
+        import requests
+        import responses
+
+        from pytest_powercut.invariants import same_idempotency_key
+
+        URL = "https://provider.test/charges"
+        KEYS = same_idempotency_key(
+            f"POST {URL}",
+            header="Idempotency-Key",
+            per=lambda r: r.json()["reference"],
+        )
+
+
+        def send(statuses, attempts):
+            with responses.RequestsMock() as mock:
+                for status in statuses:
+                    mock.post(URL, status=status)
+                for reference, key in attempts:
+                    requests.post(
+                        URL,
+                        json={"reference": reference},
+                        headers={"Idempotency-Key": key},
+                    )
+
+
+        @pytest.mark.parametrize("status", [400, 409])
+        def test_retry(powercut, status):
+            attempts = [("c-1", "k-1"), ("c-1", "k-2")]
+            powercut.run(
+                scenario=lambda: send([status, 200], attempts), invariants=[KEYS]
+            )
+
+
+        def test_shared(powercut):
+            attempts = [("c-1", "k-1"), ("c-2", "k-1")]
+            powercut.run(
+                scenario=lambda: send([200, 400], attempts), invariants=[KEYS]
+            )
+        """
+    )
+    result = project.runpytest("-v")
+
+    result.assert_outcomes(passed=1, failed=2)
+    result.stdout.fnmatch_lines(
+        [
+            "*::test_retry[[]400[]] PASSED*",
+            "*::test_retry[[]409[]] FAILED*",
+            "*::test_shared FAILED*",
+        ]
+    )
+    result.stdout.fnmatch_lines(["*: 2 keys for 'c-1': 'k-1', 'k-2'"])
+    result.stdout.fnmatch_lines(["*: key 'k-1' used for 2 operations: 'c-1', 'c-2'"])
+
+
 def test_same_idempotency_key_needs_one_way_to_read_the_key():
     from pytest_powercut.invariants import same_idempotency_key
 

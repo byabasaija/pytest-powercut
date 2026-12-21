@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- `same_idempotency_key` in `pytest_powercut.invariants`: nothing done twice with a provider that deduplicates by idempotency key. Every request must have a key, each operation one key, and each key one operation. `at_most_once` fails on such a provider's safe retries, as it counts requests sent, not executed.
+- `same_idempotency_key` in `pytest_powercut.invariants`: nothing done twice with a provider that deduplicates by idempotency key. Every request must have a key, each operation one key, and each key one operation. A new key is accepted after a request the provider rejected with a 4xx status other than 409. `at_most_once` fails on such a provider's safe retries, as it counts requests sent, not executed.
 - `status_code` and `headers` on the requests in `powercut.sent`. Headers are case-insensitive.
 
 ### Changed
