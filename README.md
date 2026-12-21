@@ -134,7 +134,7 @@ Calls are matched as they appear in step labels; copy them from `powercut.steps`
 
 ## Writing a test
 
-- **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step.
+- **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step. A scenario without steps fails, as it would prove nothing.
 - **Reset all state in `setup()`.** powercut empties the Django databases a test uses; everything else is yours to reset, such as caches, cached tokens and the fake's records of calls. Without Django, nothing is reset between runs.
 - **Let time pass in `recover()`.** Recovery jobs often skip work that is only minutes old. Move the clock forward, for example by patching `django.utils.timezone.now`, so they act as they would after a restart.
 - **Call background work directly.** Threads are not supported: call a thread's target from the scenario.

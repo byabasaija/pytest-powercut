@@ -29,6 +29,12 @@ class PowercutWarning(UserWarning):
 # A function called with no arguments; its return value is ignored.
 Action = Callable[[], object]
 
+NO_STEPS = (
+    "found no steps: the scenario made no database write or HTTP request. "
+    "A mocked client or a patched requests.post makes no HTTP request: "
+    "fake providers at the HTTP level instead"
+)
+
 
 class Powercut:
     def __init__(self, databases: Sequence[str] = ()) -> None:
@@ -51,6 +57,7 @@ class Powercut:
         Before each run the database is emptied and setup() is called. After
         the crash, recover() runs, then every invariant. The first run has no
         crash: it finds the steps and checks the invariants hold without one.
+        A scenario without steps fails, since there is nothing to crash.
 
         Writes and HTTP calls attempted after the crash, such as in finally
         blocks, are refused, since on a real crash no further code runs. An
@@ -61,6 +68,8 @@ class Powercut:
         try:
             steps = runs.run_once()
             self.steps = [step.label for step in steps]
+            if not steps:
+                runs.failures.setdefault(None, []).insert(0, NO_STEPS)
             for index, step in enumerate(steps):
                 runs.run_once(index, step.label)
         finally:

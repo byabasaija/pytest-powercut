@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 
 - Commits are crash points. A step after each commit of a transaction that wrote, labelled `after COMMIT`, tests the state where a transaction has committed and the next step has not run. A crash after a write inside a transaction rolls it back, so this state was never tested before, including for Django operations that run in their own transaction, such as `delete()`. `on_commit` callbacks of a transaction committed at the crash do not run.
 - A transaction managed with `set_autocommit(False)` is rolled back when a crash ends the scenario, as on a real crash. Recovery and invariants saw its uncommitted writes.
+- A scenario without steps fails instead of passing. A provider faked with a mocked client or a patched `requests.post` makes no HTTP request, so powercut had nothing to crash and the test proved nothing.
 
 ## [0.2.0] - 2026-12-21
 

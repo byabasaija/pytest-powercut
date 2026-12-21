@@ -52,7 +52,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 ## Rules that matter
 
 - Mark Django tests `@pytest.mark.django_db(transaction=True)`, so commits are real.
-- Fake providers at the HTTP level with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A mocked client or a patched `requests.post` makes no HTTP call, so powercut sees no step.
+- Fake providers at the HTTP level with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A mocked client or a patched `requests.post` makes no HTTP call, so powercut sees no step and the test fails with "found no steps".
 - Reset all state in `setup`: caches, cached tokens, the fake's records.
 - If recovery only handles work that is minutes old, move the clock forward in `recover`, for example by patching `django.utils.timezone.now`.
 - Call a thread's target directly from the scenario.
