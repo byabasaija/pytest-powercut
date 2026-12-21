@@ -100,28 +100,80 @@ def reset(databases: Sequence[str]) -> None:
 def watch_writes(
     databases: Sequence[str], before_effect: BeforeEffect, on_step: OnStep
 ) -> Iterator[None]:
-    """Around each INSERT, UPDATE or DELETE, call before_effect(effect) before
-    it runs and on_step(label) after it.
+    """Around each INSERT, UPDATE or DELETE, and each COMMIT of a transaction
+    that wrote, call before_effect(effect) before it runs and on_step(label)
+    after it.
     """
-
-    def wrapper_for(alias: str) -> Any:
-        suffix = "" if alias == DEFAULT_DB_ALIAS else f" on {alias}"
-
-        def wrapper(
-            execute: Any, sql: str, params: Any, many: bool, context: Any
-        ) -> Any:
-            effect = write_effect(sql)
-            if effect is None:
-                return execute(sql, params, many, context)
-            effect += suffix
-            before_effect(effect)
-            result = execute(sql, params, many, context)
-            on_step(f"after {effect}")
-            return result
-
-        return wrapper
-
     with ExitStack() as stack:
         for alias in databases:
-            stack.enter_context(connections[alias].execute_wrapper(wrapper_for(alias)))
+            stack.enter_context(_watch_connection(alias, before_effect, on_step))
         yield
+
+
+@contextmanager
+def _watch_connection(
+    alias: str, before_effect: BeforeEffect, on_step: OnStep
+) -> Iterator[None]:
+    connection = connections[alias]
+    suffix = "" if alias == DEFAULT_DB_ALIAS else f" on {alias}"
+    original_commit = connection.commit
+    original_rollback = connection.rollback
+    # Commits of transactions that only read add no step: their crash
+    # points would test the same state twice.
+    wrote = False
+
+    def execute_wrapper(
+        execute: Any, sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal wrote
+        effect = write_effect(sql)
+        if effect is None:
+            return execute(sql, params, many, context)
+        effect += suffix
+        before_effect(effect)
+        result = execute(sql, params, many, context)
+        if not connection.get_autocommit():
+            wrote = True
+        on_step(f"after {effect}")
+        return result
+
+    # Django commits through connection.commit(), which execute_wrapper
+    # does not see.
+    def commit() -> None:
+        nonlocal wrote
+        if not wrote:
+            original_commit()
+            return
+        effect = f"COMMIT{suffix}"
+        before_effect(effect)
+        original_commit()
+        wrote = False
+        try:
+            on_step(f"after {effect}")
+        except BaseException:
+            # atomic() runs on_commit callbacks while unwinding from the
+            # crash; on a real crash they never run.
+            connection.run_on_commit.clear()
+            raise
+
+    def rollback() -> None:
+        nonlocal wrote
+        wrote = False
+        original_rollback()
+
+    connection.commit = commit
+    connection.rollback = rollback
+    try:
+        with connection.execute_wrapper(execute_wrapper):
+            yield
+    except BaseException:
+        # A real crash closes the connection, and the database discards the
+        # open transaction. atomic() has rolled back already; this covers
+        # transactions managed with set_autocommit(False).
+        if not connection.in_atomic_block and not connection.get_autocommit():
+            connection.rollback()
+            connection.set_autocommit(True)
+        raise
+    finally:
+        del connection.commit
+        del connection.rollback

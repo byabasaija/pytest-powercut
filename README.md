@@ -146,9 +146,9 @@ Calls are matched as they appear in step labels; copy them from `powercut.steps`
 
 ## How it works
 
-1. The scenario runs once to discover its steps: after each database write, and before and after each HTTP request. Writes to a database other than `default` are labelled `on <alias>`.
-2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back.
-3. Until the scenario has unwound, further writes and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
+1. The scenario runs once to discover its steps: after each database write, after each commit of a transaction that wrote, and before and after each HTTP request. Writes and commits on a database other than `default` are labelled `on <alias>`.
+2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back, and `on_commit` callbacks of a transaction committed at the crash do not run.
+3. Until the scenario has unwound, further writes, commits and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
 4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step.
 
 ## Limitations
