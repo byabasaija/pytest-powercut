@@ -461,6 +461,36 @@ def test_crash_discards_a_transaction_managed_by_hand(example):
     result.stdout.fnmatch_lines(["*refused after the crash: COMMIT at *"])
 
 
+def test_reports_the_scenario_error_when_the_connection_breaks(example):
+    example.makepyfile(
+        test_broken="""
+        import pytest
+        from django.db import connection
+
+        from loans.models import Loan
+
+
+        def broken():
+            raise RuntimeError("connection broken")
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_broken(powercut):
+            def scenario():
+                Loan.objects.create(phone="+256700000001", amount=100)
+                connection.get_autocommit = broken
+                raise ValueError("scenario error")
+
+            try:
+                with pytest.raises(ValueError, match="scenario error"):
+                    powercut.run(scenario=scenario)
+            finally:
+                del connection.get_autocommit
+        """
+    )
+    example.runpytest_subprocess("test_broken.py").assert_outcomes(passed=1)
+
+
 def test_refuses_writes_after_the_crash(example):
     example.makepyfile(
         test_cleanup="""
