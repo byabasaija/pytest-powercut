@@ -170,9 +170,14 @@ def _watch_connection(
         # A real crash closes the connection, and the database discards the
         # open transaction. atomic() has rolled back already; this covers
         # transactions managed with set_autocommit(False).
-        if not connection.in_atomic_block and not connection.get_autocommit():
-            connection.rollback()
-            connection.set_autocommit(True)
+        try:
+            if not connection.in_atomic_block and not connection.get_autocommit():
+                connection.rollback()
+                connection.set_autocommit(True)
+        except Exception:
+            # The connection is broken, which is likely what the scenario
+            # raised for; that error is the one to report.
+            pass
         raise
     finally:
         del connection.commit
