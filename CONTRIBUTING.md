@@ -6,7 +6,7 @@ Thanks for your interest in powercut. It's early, so the code and these notes wi
 
 Open an issue before a large pull request, so we can agree on the approach first. Small fixes (typos, docs, obvious bugs) can go straight to a pull request.
 
-powercut keeps a small scope on purpose: one fixture, no config file, no command of its own beyond a pytest option for debugging. If a change adds a new framework or mode, please discuss it in an issue first.
+powercut keeps a small scope on purpose: one fixture, no config file, no command of its own beyond pytest options for debugging. If a change adds a new framework or mode, please discuss it in an issue first.
 
 ## Development setup
 

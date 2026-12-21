@@ -8,6 +8,7 @@ from pytest_powercut import _django_orm, _effects, _httpx, _requests
 from pytest_powercut._effects import EffectCall, current_calls
 from pytest_powercut._http import SentRequest, checked_calls, current_sent
 from pytest_powercut._report import (
+    Point,
     Step,
     format_exception,
     format_location,
@@ -45,11 +46,14 @@ class Powercut:
         databases: Sequence[str] = (),
         *,
         only_step: int | None = None,
+        only_timeout: int | None = None,
         list_steps: bool = False,
     ) -> None:
         self.databases = databases
-        # From --powercut-step: the number of the one crash point to run.
+        # From --powercut-step and --powercut-timeout: the number of the one
+        # crash point or timeout to run.
         self.only_step = only_step
+        self.only_timeout = only_timeout
         self.list_steps = list_steps
         self.steps: list[str] = []
         # The requests that reached a provider in the current run, recovery
@@ -66,6 +70,7 @@ class Powercut:
         recover: Action | None = None,
         invariants: Sequence[Action] = (),
         effects: Sequence[str] = (),
+        timeouts: bool = True,
     ) -> None:
         """Crash the scenario at every step and check the invariants each time.
 
@@ -84,11 +89,22 @@ class Powercut:
         runs. An exception that replaces the crash counts as the crash. An
         exception from an invariant is reported under its crash point; in the
         run without a crash, it is raised, as one from the scenario is.
+
+        Unless `timeouts` is false, each HTTP call also gets a timeout run:
+        the request reaches the provider, the code gets a read timeout
+        instead of the response and keeps running, then recover() and the
+        invariants run. An exception the timeout leads to ends the scenario,
+        as it would end a real request, and is not a failure.
         """
         try:
             targets = _effects.resolve(effects)
         except LookupError as error:
             pytest.fail(str(error), pytrace=False)
+        if self.only_timeout is not None and not timeouts:
+            pytest.fail(
+                "--powercut-timeout: this powercut.run has timeouts=False",
+                pytrace=False,
+            )
         runs = _Runs(
             self.databases,
             setup,
@@ -104,24 +120,26 @@ class Powercut:
         calls_token = current_calls.set(self.calls)
         checked_token = checked_calls.set(checked)
         try:
-            steps = runs.run_once()
+            steps, http_calls = runs.run_once()
             self.steps = [step.label for step in steps]
             if not steps:
                 runs.failures.setdefault(None, []).insert(0, NO_STEPS)
-            for index in self._crash_points(steps, runs):
-                runs.run_once(index, steps[index].label)
+            if not timeouts:
+                http_calls = []
+            for point in self._points(steps, http_calls, runs):
+                runs.run_once(point)
         finally:
             current_sent.reset(sent_token)
             current_calls.reset(calls_token)
             checked_calls.reset(checked_token)
 
-        for index, events in runs.after_crash.items():
-            if index in runs.failures:
-                runs.failures[index][:0] = events
+        for point, events in runs.after_crash.items():
+            if point in runs.failures:
+                runs.failures[point][:0] = events
                 continue
             for event in events:
                 warnings.warn(
-                    f"crash {steps[index].label}: {event}; "
+                    f"crash {point.label}: {event}; "
                     "on a real crash this code never runs",
                     PowercutWarning,
                     stacklevel=2,
@@ -136,28 +154,55 @@ class Powercut:
             f"{call}: checked by an invariant, but sent in no run; "
             f"sent: {', '.join(sent_calls) or 'none'}"
             for call in sorted(checked - runs.sent_calls)
-            if self.only_step is None
+            if self.only_step is None and self.only_timeout is None
         ]
         if runs.failures or never_sent:
-            report = format_report(steps, runs.failures, never_sent, self.list_steps)
+            report = format_report(
+                steps, http_calls, runs.failures, never_sent, self.list_steps
+            )
             pytest.fail(report, pytrace=False)
 
-    def _crash_points(self, steps: Sequence[Step], runs: "_Runs") -> Sequence[int]:
-        if self.only_step is None:
-            return range(len(steps))
-        if not 1 <= self.only_step <= len(steps):
+    def _points(
+        self, steps: Sequence[Step], http_calls: Sequence[Step], runs: "_Runs"
+    ) -> list[Point]:
+        crashes = [
+            Point("crash", index, step.label) for index, step in enumerate(steps)
+        ]
+        timeouts = [
+            Point("timeout", index, call.label) for index, call in enumerate(http_calls)
+        ]
+        if self.only_step is not None and self.only_timeout is not None:
             pytest.fail(
-                f"--powercut-step {self.only_step}: the scenario has "
-                f"{len(steps)} step{'' if len(steps) == 1 else 's'}",
-                pytrace=False,
+                "use one of --powercut-step and --powercut-timeout", pytrace=False
             )
+        if self.only_step is not None:
+            point = _pick(crashes, self.only_step, "--powercut-step", "step")
+        elif self.only_timeout is not None:
+            point = _pick(
+                timeouts, self.only_timeout, "--powercut-timeout", "HTTP call"
+            )
+        else:
+            return crashes + timeouts
         # Errors raise where they happen, so that --pdb stops there.
         runs.raise_errors = True
-        return [self.only_step - 1]
+        return [point]
+
+
+def _pick(points: Sequence[Point], number: int, option: str, noun: str) -> Point:
+    if not 1 <= number <= len(points):
+        pytest.fail(
+            f"{option} {number}: the scenario has {_count(len(points), noun)}",
+            pytrace=False,
+        )
+    return points[number - 1]
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 class _Runs:
-    """The runs of one scenario and what they found, by crash point index."""
+    """The runs of one scenario and what they found, by point."""
 
     def __init__(
         self,
@@ -178,33 +223,37 @@ class _Runs:
         self.targets = targets
         self.sent = sent
         self.calls = calls
-        self.failures: dict[int | None, list[str]] = {}
-        # Whether errors in crash runs raise instead of being reported.
+        self.failures: dict[Point | None, list[str]] = {}
+        # Whether errors in crash and timeout runs raise instead of being
+        # reported.
         self.raise_errors = False
         # The calls sent in any run, recovery included.
         self.sent_calls: set[str] = set()
-        self.after_crash: dict[int, list[str]] = {}
+        self.after_crash: dict[Point, list[str]] = {}
 
-    def run_once(
-        self, crash_at: int | None = None, expected: str | None = None
-    ) -> list[Step]:
+    def run_once(self, point: Point | None = None) -> tuple[list[Step], list[Step]]:
+        """Run once, crashing or timing out at point; return the steps and
+        the HTTP calls of the scenario."""
         try:
-            return self._run_once(crash_at, expected)
+            return self._run_once(point)
         finally:
             self.sent_calls.update(request.call for request in self.sent)
             self.sent_calls.update(call.call for call in self.calls)
 
-    def _run_once(self, crash_at: int | None, expected: str | None) -> list[Step]:
+    def _run_once(self, point: Point | None) -> tuple[list[Step], list[Step]]:
+        crash_at = point.index if point and point.kind == "crash" else None
+        timeout_at = point.index if point and point.kind == "timeout" else None
         steps: list[Step] = []
-        crashed = False
+        http_calls: list[Step] = []
+        crashed = timed_out = False
 
         def fail(message: str) -> None:
-            self.failures.setdefault(crash_at, []).append(message)
+            self.failures.setdefault(point, []).append(message)
 
         def before_effect(effect: str) -> None:
-            # Only a crash run crashes, so crash_at is set.
-            if crashed and crash_at is not None:
-                self.after_crash.setdefault(crash_at, []).append(
+            # Only a crash run crashes, so point is set.
+            if crashed and point is not None:
+                self.after_crash.setdefault(point, []).append(
                     f"refused after the crash: {effect} "
                     f"at {format_location(project_frame())}"
                 )
@@ -217,6 +266,14 @@ class _Runs:
                 crashed = True
                 raise Crash(label)
 
+        def times_out(call: str) -> bool:
+            nonlocal timed_out
+            http_calls.append(Step(call, project_frame()))
+            if point and len(http_calls) - 1 == timeout_at and call == point.label:
+                timed_out = True
+                return True
+            return False
+
         self.sent.clear()
         self.calls.clear()
         _django_orm.reset(self.databases)
@@ -227,29 +284,33 @@ class _Runs:
         try:
             with (
                 _django_orm.watch_writes(self.databases, before_effect, on_step),
-                _requests.watch_calls(before_effect, on_step, self.sent.append),
-                _httpx.watch_calls(before_effect, on_step, self.sent.append),
+                _requests.watch_calls(
+                    before_effect, on_step, self.sent.append, times_out
+                ),
+                _httpx.watch_calls(before_effect, on_step, self.sent.append, times_out),
                 _effects.watch(self.targets, before_effect, on_step, self.calls.append),
             ):
                 self.scenario()
         except Crash:
             unwound = True
         except Exception as error:
-            if crash_at is None:
+            if point is None:
                 raise
-            if not crashed:
+            if not (crashed or timed_out):
                 fail(f"scenario raised {format_exception(error)}")
-                return steps
-            unwound = True
-            self.after_crash.setdefault(crash_at, []).append(
-                f"the crash was turned into {format_exception(error)}"
-            )
+                return steps, http_calls
+            if crashed:
+                unwound = True
+                self.after_crash.setdefault(point, []).append(
+                    f"the crash was turned into {format_exception(error)}"
+                )
 
-        if crash_at is not None:
-            problem = _unusable_crash_run(steps, crash_at, expected, unwound)
+        if point is not None:
+            reached = steps if point.kind == "crash" else http_calls
+            problem = _unusable_run(point, reached, unwound or timed_out)
             if problem:
                 fail(problem)
-                return steps
+                return steps, http_calls
 
         if self.recover:
             try:
@@ -263,22 +324,22 @@ class _Runs:
                 if self.raise_errors:
                     raise
                 fail(f"recover raised {format_exception(error)}")
-                return steps
+                return steps, http_calls
 
         for invariant in self.invariants:
             try:
                 invariant()
             except AssertionError as error:
-                if self.raise_errors and crash_at is not None:
+                if self.raise_errors and point is not None:
                     raise
                 message = str(error).splitlines()[0] if str(error) else "failed"
                 fail(f"{_name(invariant)}: {message}")
             except Exception as error:
                 # Without a crash, an error is most likely a bug in the test.
-                if crash_at is None or self.raise_errors:
+                if point is None or self.raise_errors:
                     raise
                 fail(f"{_name(invariant)} raised {format_exception(error)}")
-        return steps
+        return steps, http_calls
 
 
 def _name(invariant: Action) -> str:
@@ -293,19 +354,21 @@ def _ignore(label: str) -> None:
     """Recovery is not crashed: its calls are recorded, but are not steps."""
 
 
-def _unusable_crash_run(
-    steps: Sequence[Step], crash_at: int, expected: str | None, unwound: bool
-) -> str | None:
-    """Explain why a crash run cannot be checked, or return None if it can."""
-    if len(steps) <= crash_at:
-        count = f"{len(steps)} step{'' if len(steps) == 1 else 's'}"
-        return f"not reached: this run took a different path and ended after {count}"
-    if steps[crash_at].label != expected:
+def _unusable_run(point: Point, reached: Sequence[Step], done: bool) -> str | None:
+    """Explain why a crash or timeout run cannot be checked, or return None
+    if it can."""
+    noun = "step" if point.kind == "crash" else "HTTP call"
+    if len(reached) <= point.index:
+        return (
+            "not reached: this run took a different path and ended after "
+            f"{_count(len(reached), noun)}"
+        )
+    if reached[point.index].label != point.label:
         return (
             "not reached: this run took a different path and reached "
-            f'"{steps[crash_at].label}" instead'
+            f'"{reached[point.index].label}" instead'
         )
-    if not unwound:
+    if not done:
         return (
             "the crash was caught by the code under test "
             "(for example, by a bare except)"
@@ -321,6 +384,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="run only crash point N of each powercut.run, to debug it: "
         "failures raise where they happen, such as for --pdb",
     )
+    parser.getgroup("powercut").addoption(
+        "--powercut-timeout",
+        type=int,
+        metavar="N",
+        help="run only timeout N of each powercut.run, to debug it, "
+        "as --powercut-step does",
+    )
 
 
 @pytest.fixture
@@ -328,5 +398,6 @@ def powercut(request: pytest.FixtureRequest) -> Powercut:
     return Powercut(
         databases=_django_orm.allowed_databases(request.node),
         only_step=request.config.getoption("powercut_step"),
+        only_timeout=request.config.getoption("powercut_timeout"),
         list_steps=request.config.getoption("verbose") > 0,
     )

@@ -4,7 +4,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+Tests that passed with 0.3.0 may fail: timeout runs are on by default, so code that retries blindly after a timeout, or marks a payment failed that the provider executed, now fails its invariants. Pass `timeouts=False` to `powercut.run` to leave them out.
+
 ### Added
+
+- Timeout runs: each HTTP call gets a run in which the request reaches the provider, the code gets `requests.exceptions.ReadTimeout` or `httpx.ReadTimeout` instead of the response, and the scenario goes on, then recovery and the invariants run. Reports list them as `timeout N/M` after the crash points. `timeouts=False` on `powercut.run` turns them off, and `--powercut-timeout N` runs only timeout N, as `--powercut-step` does for crash points.
 
 - `--powercut-step N` runs only crash point N of each `powercut.run`, after the run without a crash. Its failed invariants, and errors in invariants or `recover()`, raise where they happen instead of going into the report, so `--pdb` and breakpoints stop there.
 - With `-v`, a report ends with every step of the scenario, the failing ones marked.

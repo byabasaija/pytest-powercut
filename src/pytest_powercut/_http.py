@@ -37,6 +37,17 @@ class SentRequest:
 
 
 OnSent = Callable[[SentRequest], None]
+# Called with a call once its request has reached the provider; returns
+# whether to lose the response to a timeout.
+TimesOut = Callable[[str], bool]
+
+
+TIMEOUT_MESSAGE = "read timed out (simulated by powercut)"
+
+
+def never(call: str) -> bool:
+    return False
+
 
 # The sent requests of the current powercut.run, for ready-made invariants.
 current_sent: ContextVar[list[SentRequest]] = ContextVar("current_sent")
@@ -91,13 +102,16 @@ def watch_send(
     before_effect: BeforeEffect,
     on_step: OnStep,
     on_sent: OnSent,
+    times_out: TimesOut,
     not_connected: Callable[[Exception], bool],
+    read_timeout: Callable[[Any], Exception],
 ) -> Iterator[None]:
     """Patch client_class.send to report each request.
 
     Calls before_effect(effect) before anything else, then on_step(label)
     before the request is sent. Once it is sent, calls on_sent(request), then
-    on_step(label) for the lost response.
+    on_step(label) for the lost response. If times_out(call) is true, the
+    response is dropped and read_timeout(request) raised instead.
 
     `send` sits above the transport, which is what mocking libraries such as
     `responses` and `respx` replace, so existing mocks keep working.
@@ -128,6 +142,10 @@ def watch_send(
             if not not_connected(error):
                 on_sent(sent(None))
             raise
+        if times_out(call):
+            response.close()
+            on_sent(sent(None))
+            raise read_timeout(request)
         on_sent(sent(response.status_code))
         on_step(f"after {call} (response lost)")
         return response

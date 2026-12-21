@@ -5,7 +5,7 @@ description: Write a pytest test that crashes code at every step and checks that
 
 # Testing crash safety with powercut
 
-powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write and commit, and before and after each HTTP request and each call to a function named in `effects`), then reruns it once per step, crashing there, running recovery and checking invariants. The failure report names each crash point that breaks a rule, with the line of code.
+powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write and commit, and before and after each HTTP request and each call to a function named in `effects`), then reruns it once per step, crashing there, running recovery and checking invariants. It also reruns it once per HTTP call with the response lost to a read timeout, while the code keeps running. The failure report names each crash point that breaks a rule, with the line of code.
 
 Supported: the Django ORM, `requests` and `httpx.Client`. Not supported: async code, threads, SQLAlchemy.
 
@@ -62,7 +62,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 
 ## Check the test
 
-1. Run it. A failure names the crash point, the line, and the broken rule. To debug one crash point, run `pytest <test> --powercut-step N --pdb`: its failures raise where they happen.
+1. Run it. A failure names the crash point or timeout, the line, and the broken rule. A failing `timeout N/M` shows the code mishandling a lost response, for example by retrying with a new key, or by marking as failed a payout the provider executed. To debug one, run `pytest <test> --powercut-step N --pdb`, or `--powercut-timeout N` for a timeout: its failures raise where they happen.
 2. Fix the code, typically by recording intent before the outside call and reconciling it in recovery, rather than by weakening the invariant.
 3. Confirm the test fails without the fix and passes with it. An invariant that never fails proves nothing.
 
