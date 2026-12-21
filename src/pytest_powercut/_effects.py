@@ -89,24 +89,38 @@ def watch(
 def _replacement(
     target: Target, before_effect: BeforeEffect, on_step: OnStep, on_called: OnCalled
 ) -> Any:
-    original = target_attribute = getattr(target.owner, target.name)
-    receivers = 0
+    attribute = getattr(target.owner, target.name)
+    kind = "function"
     if inspect.isclass(target.owner):
-        target_attribute = inspect.getattr_static(target.owner, target.name)
-        if isinstance(target_attribute, staticmethod):
-            original = target_attribute.__func__
-        elif isinstance(target_attribute, classmethod):
-            original, receivers = target_attribute.__func__, 1
-        elif inspect.isfunction(target_attribute):
-            original, receivers = target_attribute, 1
+        attribute = inspect.getattr_static(target.owner, target.name)
+        if isinstance(attribute, classmethod):
+            kind = "classmethod"
+        elif isinstance(attribute, staticmethod):
+            kind, attribute = "staticmethod", attribute.__func__
+        elif hasattr(type(attribute), "__get__"):
+            # Functions and other descriptors, such as partialmethod.
+            kind = "method"
+        else:
+            # A callable object on a class is not bound to the instance.
+            kind = "staticmethod"
 
-    @functools.wraps(original)
+    def bind(args: tuple[Any, ...]) -> tuple[Callable[..., Any], tuple[Any, ...]]:
+        """Return the original as Python would bind it, and the arguments
+        without the instance or class, which are not recorded."""
+        if kind == "method":
+            return attribute.__get__(args[0], type(args[0])), args[1:]
+        if kind == "classmethod":
+            return attribute.__get__(None, args[0]), args[1:]
+        return attribute, args
+
+    @functools.wraps(getattr(attribute, "__func__", attribute))
     def call(*args: Any, **kwargs: Any) -> Any:
         before_effect(target.path)
         on_step(f"before {target.path}")
-        record = functools.partial(EffectCall, target.path, args[receivers:], kwargs)
+        original, arguments = bind(args)
+        record = functools.partial(EffectCall, target.path, arguments, kwargs)
         try:
-            result = original(*args, **kwargs)
+            result = original(*arguments, **kwargs)
         except Exception as error:
             on_called(record(error))
             raise
@@ -114,8 +128,8 @@ def _replacement(
         on_step(f"after {target.path} (result lost)")
         return result
 
-    if isinstance(target_attribute, staticmethod):
-        return staticmethod(call)
-    if isinstance(target_attribute, classmethod):
+    if kind == "classmethod":
         return classmethod(call)
+    if kind == "staticmethod":
+        return staticmethod(call)
     return call
