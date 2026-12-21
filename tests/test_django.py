@@ -77,6 +77,8 @@ def test_scenario_writes_are_steps_and_setup_writes_are_not(example):
                 "after UPDATE loans_loan",
                 "after INSERT INTO loans_payout",
                 "after DELETE FROM loans_payout",
+                # delete() runs in its own transaction.
+                "after COMMIT",
             ]
         """
     )
@@ -123,6 +125,7 @@ def test_steps_follow_the_order_of_writes_and_calls(example):
                 "after POST https://provider.example/payouts (response lost)",
                 "after UPDATE loans_loan",
                 "after UPDATE loans_payout",
+                "after COMMIT",
             ]
         """
     )
@@ -150,7 +153,9 @@ def test_inserts_that_ignore_conflicts_are_steps(example):
 
             powercut.run(setup=setup, scenario=scenario)
 
-            assert powercut.steps == ["after INSERT INTO loans_payout"]
+            # Django 5.2 runs bulk_create in a transaction, which adds a
+            # commit step; Django 6.1 does not.
+            assert powercut.steps[0] == "after INSERT INTO loans_payout"
         """
     )
     example.runpytest_subprocess("test_bulk.py").assert_outcomes(passed=1)
@@ -334,6 +339,126 @@ def test_crash_rolls_back_an_open_transaction(example):
     result.stdout.fnmatch_lines(
         ["step 1/2: crash after UPDATE loans_loan", "*", "  balance_and_payout*"]
     )
+
+
+def test_commits_are_steps(example):
+    example.makepyfile(
+        test_commits="""
+        import pytest
+        from django.db import transaction
+
+        from loans.models import Loan
+
+
+        def create_loan(id):
+            Loan.objects.create(id=id, phone="+256700000001", amount=100)
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_commits(powercut):
+            states = []
+
+            def scenario():
+                with transaction.atomic():
+                    create_loan(1)
+                    create_loan(2)
+                with transaction.atomic():
+                    Loan.objects.select_for_update().get(id=1)
+                create_loan(3)
+
+            def record_state():
+                states.append(sorted(Loan.objects.values_list("id", flat=True)))
+
+            powercut.run(scenario=scenario, invariants=[record_state])
+
+            assert powercut.steps == [
+                "after INSERT INTO loans_loan",
+                "after INSERT INTO loans_loan",
+                "after COMMIT",
+                "after INSERT INTO loans_loan",
+            ]
+            assert states == [[1, 2, 3], [], [], [1, 2], [1, 2, 3]]
+        """
+    )
+    example.runpytest_subprocess("test_commits.py").assert_outcomes(passed=1)
+
+
+def test_crash_after_a_commit_skips_on_commit_callbacks(example):
+    example.makepyfile(
+        test_on_commit="""
+        import pytest
+        from django.db import transaction
+
+        from loans.models import Loan
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_on_commit(powercut):
+            notified = []
+            counts = []
+
+            def scenario():
+                with transaction.atomic():
+                    Loan.objects.create(id=1, phone="+256700000001", amount=100)
+                    transaction.on_commit(lambda: notified.append("loan-1"))
+
+            powercut.run(
+                setup=notified.clear,
+                scenario=scenario,
+                invariants=[lambda: counts.append(len(notified))],
+            )
+
+            assert powercut.steps == ["after INSERT INTO loans_loan", "after COMMIT"]
+            assert counts == [1, 0, 0]
+        """
+    )
+    example.runpytest_subprocess("test_on_commit.py").assert_outcomes(passed=1)
+
+
+def test_crash_discards_a_transaction_managed_by_hand(example):
+    example.makepyfile(
+        test_manual="""
+        import pytest
+        from django.db import connection, transaction
+
+        from loans.models import Loan
+
+
+        def create_loan(id):
+            Loan.objects.create(id=id, phone="+256700000001", amount=100)
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_manual(powercut):
+            states = []
+
+            def scenario():
+                transaction.set_autocommit(False)
+                try:
+                    create_loan(1)
+                    create_loan(2)
+                finally:
+                    transaction.commit()
+                    transaction.set_autocommit(True)
+
+            def record_state():
+                loans = sorted(Loan.objects.values_list("id", flat=True))
+                states.append((loans, connection.get_autocommit()))
+
+            powercut.run(scenario=scenario, invariants=[record_state])
+
+            assert states == [
+                ([1, 2], True),
+                ([], True),
+                ([], True),
+                ([1, 2], True),
+            ]
+        """
+    )
+    result = example.runpytest_subprocess("test_manual.py")
+
+    result.assert_outcomes(passed=1, warnings=1)
+    result.stdout.fnmatch_lines(["*refused after the crash: COMMIT at *"])
 
 
 def test_refuses_writes_after_the_crash(example):

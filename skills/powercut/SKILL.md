@@ -5,7 +5,7 @@ description: Write a pytest test that crashes code at every step and checks that
 
 # Testing crash safety with powercut
 
-powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write, and before and after each HTTP request), then reruns it once per step, crashing there, running recovery and checking invariants. The failure report names each crash point that breaks a rule, with the line of code.
+powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write and commit, and before and after each HTTP request), then reruns it once per step, crashing there, running recovery and checking invariants. The failure report names each crash point that breaks a rule, with the line of code.
 
 Supported: the Django ORM, `requests` and `httpx.Client`. Not supported: async code, threads, SQLAlchemy.
 
