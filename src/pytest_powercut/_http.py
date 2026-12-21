@@ -21,8 +21,8 @@ class SentRequest:
     "POST https://provider.example/payouts/{id}". `status_code` is the
     provider's response; a request it accepted may still not have been
     executed, such as a retry it deduplicated by idempotency key. It is None
-    when sending raised, such as on a timeout: the provider may have executed
-    the request all the same. `headers` are case-insensitive.
+    when sending raised after connecting, such as on a timeout: the provider
+    may have executed the request all the same. `headers` are case-insensitive.
     """
 
     call: str
@@ -87,7 +87,11 @@ def _body(request: Any) -> bytes:
 
 @contextmanager
 def watch_send(
-    client_class: Any, before_effect: BeforeEffect, on_step: OnStep, on_sent: OnSent
+    client_class: Any,
+    before_effect: BeforeEffect,
+    on_step: OnStep,
+    on_sent: OnSent,
+    not_connected: Callable[[Exception], bool],
 ) -> Iterator[None]:
     """Patch client_class.send to report each request.
 
@@ -117,10 +121,12 @@ def watch_send(
 
         try:
             response = original_send(client, request, **kwargs)
-        except Exception:
-            # A timeout or a dropped connection says nothing of whether the
-            # provider received the request, so it counts as sent.
-            on_sent(sent(None))
+        except Exception as error:
+            # Once connected, a timeout or a dropped connection says nothing
+            # of whether the provider received the request, so it counts as
+            # sent.
+            if not not_connected(error):
+                on_sent(sent(None))
             raise
         on_sent(sent(response.status_code))
         on_step(f"after {call} (response lost)")

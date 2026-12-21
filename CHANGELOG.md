@@ -11,7 +11,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- A request whose sending raised, such as on a timeout or a dropped connection, is recorded in `powercut.sent` with `status_code` None, since the provider may have executed it. It was left out.
+- A request whose sending raised after connecting, such as on a timeout or a dropped connection, is recorded in `powercut.sent` with `status_code` None, since the provider may have executed it. It was left out. Requests that failed to connect, such as a refused connection or a failed DNS lookup, are still left out.
 
 ### Fixed
 

@@ -707,3 +707,54 @@ def test_records_requests_without_a_response(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1)
+
+
+def test_leaves_out_requests_that_never_connected(project):
+    project.makepyfile(
+        """
+        import httpx
+        import requests
+        import responses
+        from urllib3.exceptions import MaxRetryError, NewConnectionError
+
+        PROVIDER = "https://provider.test"
+        ERRORS = {
+            "refused": requests.exceptions.ConnectionError(
+                MaxRetryError(None, "/", NewConnectionError(None, "refused"))
+            ),
+            "connect-timeout": requests.exceptions.ConnectTimeout(),
+            "read-timeout": requests.exceptions.ReadTimeout(),
+        }
+
+
+        def refused(request):
+            raise httpx.ConnectError("refused", request=request)
+
+
+        def test_sent(powercut):
+            def scenario():
+                with responses.RequestsMock() as mock:
+                    for path, error in ERRORS.items():
+                        mock.post(f"{PROVIDER}/{path}", body=error)
+                        try:
+                            requests.post(f"{PROVIDER}/{path}")
+                        except requests.exceptions.RequestException:
+                            pass
+                transport = httpx.MockTransport(refused)
+                with httpx.Client(transport=transport) as client:
+                    try:
+                        client.post(f"{PROVIDER}/orders")
+                    except httpx.ConnectError:
+                        pass
+
+            seen = []
+
+            def record():
+                seen.append([(r.call, r.status_code) for r in powercut.sent])
+
+            powercut.run(scenario=scenario, invariants=[record])
+
+            assert seen[0] == [(f"POST {PROVIDER}/read-timeout", None)]
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)

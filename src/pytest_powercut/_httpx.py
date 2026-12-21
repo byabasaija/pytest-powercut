@@ -14,4 +14,9 @@ def watch_calls(
     """Watch the synchronous client; AsyncClient is not supported yet."""
     if httpx is None:
         return nullcontext()
-    return watch_send(httpx.Client, before_effect, on_step, on_sent)
+    return watch_send(httpx.Client, before_effect, on_step, on_sent, _not_connected)
+
+
+def _not_connected(error: Exception) -> bool:
+    """Whether the request failed before a connection was made."""
+    return isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout))
