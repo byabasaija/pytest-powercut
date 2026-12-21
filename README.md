@@ -95,7 +95,7 @@ powercut.run(scenario, *, setup=None, recover=None, invariants=())
 - **`scenario`**: the operation under test, as a function with no arguments.
 - **`setup`**: builds the starting state. It runs before every run, after the database is emptied.
 - **`recover`**: what your system runs after a restart, such as a reconciliation job.
-- **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending. To know what a provider executed, read `powercut.sent`: the HTTP requests that reached a provider in the current run, recovery included. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `body` and `json()`.
+- **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending. To know what reached a provider, read `powercut.sent`: the HTTP requests that reached a provider in the current run, recovery included. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `headers`, `body`, `json()` and the response's `status_code`, which is `None` when sending raised, such as on a timeout. A request that reached the provider was not necessarily executed: the provider may have rejected it, or deduplicated a retry by its idempotency key. One that timed out may have been executed all the same.
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
@@ -130,7 +130,21 @@ powercut.run(
 )
 ```
 
-Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. A helper fails if its call is not sent in the run without a crash, so a call with a typo cannot make it pass. `at_most_once` compares whole requests unless you give a `key`: pass the idempotency key when the body holds values generated per attempt. Write your own invariants for rules specific to your system.
+Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. A helper fails if its call is not sent in the run without a crash, so a call with a typo cannot make it pass. `at_most_once` checks that nothing is sent twice, the rule for a provider that executes every request it receives. It compares whole requests unless you give a `key`: pass what identifies the operation when the body holds values generated per attempt.
+
+If the provider deduplicates by idempotency key, a retry is safe, and the rule is about keys: every request has one, every retry reuses its operation's key, and no two operations share a key, or the provider drops the second as a duplicate. Check it with `same_idempotency_key` instead of `at_most_once`:
+
+```python
+same_idempotency_key(
+    PAYOUT,
+    header="Idempotency-Key",
+    per=lambda r: r.json()["reference"],
+)
+```
+
+`per` identifies the operation. For a key sent in the body, pass `key=lambda r: r.json().get("idempotency_key")` instead of `header`.
+
+Write your own invariants for rules specific to your system.
 
 ## Writing a test
 

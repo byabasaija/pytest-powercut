@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- `same_idempotency_key` in `pytest_powercut.invariants`: nothing done twice with a provider that deduplicates by idempotency key. Every request must have a key, each operation one key, and each key one operation. `at_most_once` fails on such a provider's safe retries, as it counts requests sent, not executed.
+- `status_code` and `headers` on the requests in `powercut.sent`. Headers are case-insensitive.
+
+### Changed
+
+- A request whose sending raised, such as on a timeout or a dropped connection, is recorded in `powercut.sent` with `status_code` None, since the provider may have executed it. It was left out.
+
 ### Fixed
 
 - Commits are crash points. A step after each commit of a transaction that wrote, labelled `after COMMIT`, tests the state where a transaction has committed and the next step has not run. A crash after a write inside a transaction rolls it back, so this state was never tested before, including for Django operations that run in their own transaction, such as `delete()`. `on_commit` callbacks of a transaction committed at the crash do not run.
