@@ -29,7 +29,7 @@ def at_most_once(
     `same_idempotency_key` instead.
 
     The key defaults to the whole request: method, URL and body, or for an
-    effect, its arguments. When they hold values generated per attempt, such
+    effect, the repr of its arguments. When they hold values generated per attempt, such
     as a request ID, pass what identifies the operation instead, for example
     `key=lambda r: r.json()["reference"]` or `key=lambda c: c.kwargs["phone"]`.
     """

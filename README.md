@@ -185,7 +185,7 @@ Each call is a step, before and after, such as `"before loans.sms.send"` and `"a
 
 Name a function where your code looks it up, as with `mock.patch`: if `loans/views.py` does `from loans.sms import send`, name `loans.views.send`. Functions, methods, class and static methods, and methods of an object, such as a Celery task's `delay`, are supported. A path that cannot be found fails the test.
 
-The ready-made invariants check effects by their path. `at_most_once` compares the arguments unless you give a `key`, and `same_idempotency_key` reads the key with `key`, as an effect has no headers.
+The ready-made invariants check effects by their path. `at_most_once` compares the `repr` of the arguments unless you give a `key`: pass one when an argument's `repr` differs between equal objects, such as `<Client object at 0x10a3f>`. `same_idempotency_key` reads the key with `key`, as an effect has no headers.
 
 ## Timeouts
 

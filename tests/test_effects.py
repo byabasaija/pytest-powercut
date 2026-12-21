@@ -1,6 +1,8 @@
 import pytest
 
 OUTBOX = """
+    import functools
+
     SENT = []
 
 
@@ -12,9 +14,21 @@ OUTBOX = """
         raise ConnectionError("gateway timed out")
 
 
+    class Sender:
+        def __call__(self, phone):
+            SENT.append(phone)
+
+
+    def queue(gateway, phone):
+        SENT.append(phone)
+
+
     class Gateway:
         def send(self, phone):
             SENT.append(phone)
+
+        sender = Sender()
+        queue = functools.partialmethod(queue)
 
         @classmethod
         def broadcast(cls, text):
@@ -159,6 +173,8 @@ def test_patches_methods_where_they_are_looked_up(outbox):
                 Gateway().send("+256700000001")
                 Gateway.broadcast("paid")
                 Gateway.ping()
+                Gateway().sender("+256700000002")
+                Gateway().queue("+256700000003")
 
             powercut.run(
                 scenario=scenario,
@@ -166,19 +182,30 @@ def test_patches_methods_where_they_are_looked_up(outbox):
                     "outbox.Gateway.send",
                     "outbox.Gateway.broadcast",
                     "outbox.Gateway.ping",
+                    "outbox.Gateway.sender",
+                    "outbox.Gateway.queue",
                 ],
             )
 
-            assert len(powercut.steps) == 6
+            assert len(powercut.steps) == 10
             assert [call.args for call in powercut.calls] == [
                 ("+256700000001",),
                 ("paid",),
                 (),
+                ("+256700000002",),
+                ("+256700000003",),
             ]
-            assert outbox.SENT[-3:] == ["+256700000001", "paid", "ping"]
+            assert outbox.SENT[-5:] == [
+                "+256700000001",
+                "paid",
+                "ping",
+                "+256700000002",
+                "+256700000003",
+            ]
             assert isinstance(inspect.getattr_static(Gateway, "broadcast"), classmethod)
             assert isinstance(inspect.getattr_static(Gateway, "ping"), staticmethod)
             assert Gateway.send.__qualname__ == "Gateway.send"
+            assert isinstance(vars(Gateway)["sender"], outbox.Sender)
         """
     )
     outbox.runpytest().assert_outcomes(passed=1)

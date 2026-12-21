@@ -9,9 +9,8 @@ Tests that passed with 0.3.0 may fail: timeout runs are on by default, so code t
 ### Added
 
 - Timeout runs: each HTTP call gets a run in which the request reaches the provider, the code gets `requests.exceptions.ReadTimeout` or `httpx.ReadTimeout` instead of the response, and the scenario goes on, then recovery and the invariants run. Reports list them as `timeout N/M` after the crash points. `timeouts=False` on `powercut.run` turns them off, and `--powercut-timeout N` runs only timeout N, as `--powercut-step` does for crash points.
-
 - `--powercut-step N` runs only crash point N of each `powercut.run`, after the run without a crash. Its failed invariants, and errors in invariants or `recover()`, raise where they happen instead of going into the report, so `--pdb` and breakpoints stop there.
-- With `-v`, a report ends with every step of the scenario, the failing ones marked.
+- With `-v`, a report ends with every step and timeout of the scenario, the failing ones marked.
 - `effects=` on `powercut.run` names other functions with side effects by dotted path, such as a Celery task's `delay` or an SMS client, as for `mock.patch`. Each call is a step, before and after, and is refused after a crash. Calls are recorded in `powercut.calls` as `EffectCall`, and the ready-made invariants check them by path.
 
 ### Changed
