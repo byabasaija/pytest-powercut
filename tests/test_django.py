@@ -525,10 +525,11 @@ def test_reset_keeps_content_types_and_permissions(example):
             def scenario():
                 ContentType.objects.get_for_model(Loan)
                 Permission.objects.get(codename="add_loan")
+                Loan.objects.create(phone="+256700000001", amount=100)
 
             powercut.run(scenario=scenario)
 
-            assert powercut.steps == []
+            assert powercut.steps == ["after INSERT INTO loans_loan"]
         """
     )
     example.runpytest_subprocess("test_framework_tables.py").assert_outcomes(passed=1)

@@ -110,7 +110,35 @@ def test_reports_violations_without_a_crash(project):
             "powercut: failed without a crash",
             "",
             "no crash",
+            "  found no steps: *",
             "  always_violated: assert 1 == 2",
+        ],
+        consecutive=True,
+    )
+
+
+def test_fails_when_the_scenario_has_no_steps(project):
+    project.makepyfile(
+        """
+        from unittest import mock
+
+        import requests
+
+
+        def test_mocked_client(powercut):
+            with mock.patch("requests.post"):
+                powercut.run(scenario=lambda: requests.post("https://provider.test"))
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: failed without a crash",
+            "",
+            "no crash",
+            "  found no steps: the scenario made no database write or HTTP request.*",
         ],
         consecutive=True,
     )
