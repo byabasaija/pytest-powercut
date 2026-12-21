@@ -39,13 +39,15 @@ in_run_without_crash: ContextVar[bool] = ContextVar(
     "in_run_without_crash", default=False
 )
 
-# Path segments that are likely generated per run: UUIDs, numbers, and long
-# tokens such as provider IDs. Runs are compared by step label, so these must
-# not appear in it.
+# Path segments that are likely generated per run: UUIDs, numbers, long
+# tokens, and provider IDs such as "pay_01f93c15": an optional prefix, then
+# eight or more letters and digits. Runs are compared by step label, so these
+# must not appear in it.
 GENERATED = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     r"|\d+"
-    r"|(?=[\w-]*\d)[\w-]{16,}",
+    r"|(?=[\w-]*\d)[\w-]{16,}"
+    r"|(?:[a-z]+[_-])?(?=[a-z0-9]*\d)[a-z0-9]{8,}",
     re.IGNORECASE,
 )
 
