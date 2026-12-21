@@ -195,7 +195,41 @@ def test_reports_a_crash_caught_by_the_code_under_test(project):
     )
 
 
-def test_error_in_an_invariant_is_not_reported_as_a_violation(project):
+def test_reports_an_error_in_an_invariant_under_its_crash_point(project):
+    project.makepyfile(
+        test_error="""
+        def test_charge(powercut, setup, charge, ledger):
+            def first_charge_recorded():
+                assert ledger[0] == "charge"
+
+            powercut.run(
+                setup=setup, scenario=charge, invariants=[first_charge_recorded]
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 2 of 2 crash points failed",
+            "",
+            "step 1/2: crash before POST https://provider.test/charges",
+            "*",
+            "*",
+            "  first_charge_recorded raised IndexError: list index out of range "
+            "at test_error.py:*, in first_charge_recorded",
+            "",
+            "step 2/2: *",
+            "*",
+            "*",
+            "  first_charge_recorded raised IndexError*",
+        ],
+        consecutive=True,
+    )
+
+
+def test_error_in_an_invariant_without_a_crash_is_raised(project):
     project.makepyfile(
         """
         def test_charge(powercut):

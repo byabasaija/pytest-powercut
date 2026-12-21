@@ -170,7 +170,7 @@ Write your own invariants for rules specific to your system.
 1. The scenario runs once to discover its steps: after each database write, after each commit of a transaction that wrote, and before and after each HTTP request. Writes and commits on a database other than `default` are labelled `on <alias>`.
 2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back, and `on_commit` callbacks of a transaction committed at the crash do not run.
 3. Until the scenario has unwound, further writes, commits and HTTP calls are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
-4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step.
+4. `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step. An error in `recover()` is reported the same way, with the line that raised it. So is an error other than a failed assertion in an invariant, except in the run without a crash, where it is raised as usual, since it most likely means a bug in the test.
 
 ## Limitations
 

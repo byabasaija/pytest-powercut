@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- An error other than a failed assertion in an invariant, such as a `KeyError` on state a crash left behind, is reported under its crash point with the line that raised it, and the other crash points are still checked. It stopped the whole run. In the run without a crash, it is still raised, as it most likely means a bug in the test.
+
 ### Fixed
 
 - Writes that start with a comment, MySQL and SQLite's `REPLACE INTO`, PostgreSQL's `MERGE INTO`, and writes in a `WITH` statement, in its main statement or in a common table expression, are steps. They ran without a crash point and were not refused after a crash.
