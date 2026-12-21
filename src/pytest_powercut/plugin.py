@@ -62,7 +62,9 @@ class Powercut:
 
         Writes and HTTP calls attempted after the crash, such as in finally
         blocks, are refused, since on a real crash no further code runs. An
-        exception that replaces the crash counts as the crash.
+        exception that replaces the crash counts as the crash. An exception
+        from an invariant is reported under its crash point; in the run
+        without a crash, it is raised, as one from the scenario is.
         """
         runs = _Runs(self.databases, setup, scenario, recover, invariants, self.sent)
         checked: set[str] = set()
@@ -206,6 +208,11 @@ class _Runs:
             except AssertionError as error:
                 message = str(error).splitlines()[0] if str(error) else "failed"
                 fail(f"{_name(invariant)}: {message}")
+            except Exception as error:
+                # Without a crash, an error is most likely a bug in the test.
+                if crash_at is None:
+                    raise
+                fail(f"{_name(invariant)} raised {format_exception(error)}")
         return steps
 
 
