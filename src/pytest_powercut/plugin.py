@@ -1,3 +1,4 @@
+import functools
 import warnings
 from collections.abc import Callable, Sequence
 
@@ -187,10 +188,18 @@ class _Runs:
                     invariant()
                 except AssertionError as error:
                     message = str(error).splitlines()[0] if str(error) else "failed"
-                    fail(f"{invariant.__name__}: {message}")
+                    fail(f"{_name(invariant)}: {message}")
         finally:
             in_run_without_crash.reset(token)
         return steps
+
+
+def _name(invariant: Action) -> str:
+    """Name an invariant in reports; partials and callable objects have no
+    __name__ of their own."""
+    if isinstance(invariant, functools.partial):
+        return _name(invariant.func)
+    return getattr(invariant, "__name__", None) or type(invariant).__name__
 
 
 def _ignore(label: str) -> None:

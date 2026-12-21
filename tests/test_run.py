@@ -614,3 +614,38 @@ def test_records_httpx_request_bodies(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1)
+
+
+def test_names_invariants_without_a_name_of_their_own(project):
+    project.makepyfile(
+        """
+        import functools
+
+
+        def at_most(limit, ledger):
+            assert len(ledger) <= limit, f"{len(ledger)} charges"
+
+
+        class NoCharges:
+            def __init__(self, ledger):
+                self.ledger = ledger
+
+            def __call__(self):
+                assert not self.ledger, "charged"
+
+
+        def test_charge(powercut, setup, charge, ledger):
+            powercut.run(
+                setup=setup,
+                scenario=charge,
+                invariants=[functools.partial(at_most, 0, ledger), NoCharges(ledger)],
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        ["no crash", "  at_most: 1 charges", "  NoCharges: charged"],
+        consecutive=True,
+    )
