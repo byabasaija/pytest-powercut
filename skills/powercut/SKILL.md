@@ -5,7 +5,7 @@ description: Write a pytest test that crashes code at every step and checks that
 
 # Testing crash safety with powercut
 
-powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write and commit, and before and after each HTTP request), then reruns it once per step, crashing there, running recovery and checking invariants. The failure report names each crash point that breaks a rule, with the line of code.
+powercut is a pytest plugin (`pip install pytest-powercut`). Its `powercut` fixture runs a scenario once to find its steps (each database write and commit, and before and after each HTTP request and each call to a function named in `effects`), then reruns it once per step, crashing there, running recovery and checking invariants. The failure report names each crash point that breaks a rule, with the line of code.
 
 Supported: the Django ORM, `requests` and `httpx.Client`. Not supported: async code, threads, SQLAlchemy.
 
@@ -48,6 +48,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 - **`scenario`** is the operation under test, with no arguments.
 - **`recover`** is what the system runs after a restart: a reconciliation job, a scheduler task, a retry worker. Without one, most crash points fail, which may be the finding.
 - **`invariants`** are rules that hold however the scenario ended. Use the three helpers for the classic rules, and write plain functions that `assert` for rules specific to the system. `powercut.sent` lists the HTTP requests that reached a provider in the current run.
+- **`effects`** names other functions with side effects by dotted path, such as `["loans.tasks.notify_borrower.delay", "loans.sms.send"]`: a task queue, email or SMS that does not go through `requests` or `httpx`. Name them where the code looks them up, as for `mock.patch`. Their calls are in `powercut.calls`, and the helpers check them by path, such as `at_most_once("loans.sms.send", key=lambda c: c.kwargs["phone"])`.
 
 ## Rules that matter
 

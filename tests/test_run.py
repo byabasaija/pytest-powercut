@@ -138,7 +138,7 @@ def test_fails_when_the_scenario_has_no_steps(project):
             "powercut: failed without a crash",
             "",
             "no crash",
-            "  found no steps: the scenario made no database write or HTTP request.*",
+            "  found no steps: the scenario made no database write, HTTP request or *",
         ],
         consecutive=True,
     )
