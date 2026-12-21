@@ -792,3 +792,112 @@ def test_leaves_out_requests_that_never_connected(project):
         """
     )
     project.runpytest().assert_outcomes(passed=1)
+
+
+def test_runs_a_single_crash_point_and_raises_its_failure(project):
+    project.makepyfile(
+        test_step="""
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            runs = []
+
+            def count_runs():
+                runs.append(1)
+                setup()
+
+            try:
+                powercut.run(
+                    setup=count_runs,
+                    scenario=charge,
+                    invariants=[charges_are_recorded],
+                )
+            finally:
+                print(f"runs: {len(runs)}")
+        """
+    )
+    result = project.runpytest("-s", "--powercut-step", "2")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*runs: 2"])
+    # The assertion raises where it fails instead of going into a report.
+    result.stdout.fnmatch_lines(["E * AssertionError: charged 1, recorded 0"])
+    result.stdout.no_fnmatch_line("powercut:*")
+
+
+def test_single_crash_point_raises_an_error_in_an_invariant(project):
+    project.makepyfile(
+        test_step="""
+        def test_charge(powercut, setup, charge, ledger):
+            def first_charge_recorded():
+                assert ledger[0] == "charge"
+
+            powercut.run(
+                setup=setup, scenario=charge, invariants=[first_charge_recorded]
+            )
+        """
+    )
+    result = project.runpytest("--powercut-step", "1")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["E * IndexError: list index out of range"])
+    result.stdout.no_fnmatch_line("powercut:*")
+
+
+def test_single_crash_point_out_of_range(project):
+    project.makepyfile(
+        test_step="""
+        def test_charge(powercut, setup, charge):
+            powercut.run(setup=setup, scenario=charge)
+        """
+    )
+    result = project.runpytest("--powercut-step", "3")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*--powercut-step 3: the scenario has 2 steps*"])
+
+
+def test_verbose_report_lists_every_step(project):
+    project.makepyfile(
+        test_steps="""
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            powercut.run(
+                setup=setup, scenario=charge, invariants=[charges_are_recorded]
+            )
+        """
+    )
+    result = project.runpytest("-v")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "steps",
+            "  1. before POST https://provider.test/charges",
+            "  2. after POST https://provider.test/charges (response lost)  (failed)",
+        ],
+        consecutive=True,
+    )
+
+
+def test_single_crash_point_does_not_report_calls_sent_by_others(project):
+    project.makepyfile(
+        test_step="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import at_most_once
+
+
+        def test_charge(powercut, provider, setup):
+            def recover():
+                if not provider.calls:
+                    requests.get(URL)
+
+            powercut.run(
+                setup=setup,
+                scenario=lambda: requests.post(URL),
+                recover=recover,
+                invariants=[at_most_once(f"GET {URL}")],
+            )
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+    project.runpytest("--powercut-step", "2").assert_outcomes(passed=1)

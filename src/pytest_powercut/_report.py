@@ -55,9 +55,11 @@ def format_report(
     steps: Sequence[Step],
     failures: Mapping[int | None, Sequence[str]],
     never_sent: Sequence[str] = (),
+    list_steps: bool = False,
 ) -> str:
     """Describe failures, keyed by crash point index or None for no crash,
-    and calls that invariants check but no run sent."""
+    and calls that invariants check but no run sent. With list_steps, end
+    with every step, the failing ones marked."""
     crash_points = sorted(index for index in failures if index is not None)
     summary = []
     if never_sent:
@@ -84,5 +86,11 @@ def format_report(
             if step.frame.line:
                 lines.append(f"    {step.frame.line}")
         lines += [f"  {message}" for message in failures[index]]
+
+    if list_steps and steps:
+        lines += ["", "steps"]
+        for index, step in enumerate(steps):
+            mark = "  (failed)" if index in failures else ""
+            lines.append(f"  {index + 1}. {step.label}{mark}")
 
     return "\n".join(lines)

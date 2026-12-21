@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- `--powercut-step N` runs only crash point N of each `powercut.run`, after the run without a crash. Its failed invariants, and errors in invariants or `recover()`, raise where they happen instead of going into the report, so `--pdb` and breakpoints stop there.
+- With `-v`, a report ends with every step of the scenario, the failing ones marked.
+
 ### Changed
 
 - An error other than a failed assertion in an invariant, such as a `KeyError` on state a crash left behind, is reported under its crash point with the line that raised it, and the other crash points are still checked. It stopped the whole run. In the run without a crash, it is still raised, as it most likely means a bug in the test.

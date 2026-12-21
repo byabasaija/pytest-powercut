@@ -61,7 +61,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 
 ## Check the test
 
-1. Run it. A failure names the crash point, the line, and the broken rule.
+1. Run it. A failure names the crash point, the line, and the broken rule. To debug one crash point, run `pytest <test> --powercut-step N --pdb`: its failures raise where they happen.
 2. Fix the code, typically by recording intent before the outside call and reconciling it in recovery, rather than by weakening the invariant.
 3. Confirm the test fails without the fix and passes with it. An invariant that never fails proves nothing.
 

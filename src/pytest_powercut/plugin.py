@@ -38,8 +38,17 @@ NO_STEPS = (
 
 
 class Powercut:
-    def __init__(self, databases: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        databases: Sequence[str] = (),
+        *,
+        only_step: int | None = None,
+        list_steps: bool = False,
+    ) -> None:
         self.databases = databases
+        # From --powercut-step: the number of the one crash point to run.
+        self.only_step = only_step
+        self.list_steps = list_steps
         self.steps: list[str] = []
         # The requests that reached a provider in the current run, recovery
         # included; for invariants.
@@ -75,8 +84,8 @@ class Powercut:
             self.steps = [step.label for step in steps]
             if not steps:
                 runs.failures.setdefault(None, []).insert(0, NO_STEPS)
-            for index, step in enumerate(steps):
-                runs.run_once(index, step.label)
+            for index in self._crash_points(steps, runs):
+                runs.run_once(index, steps[index].label)
         finally:
             current_sent.reset(sent_token)
             checked_calls.reset(checked_token)
@@ -95,14 +104,31 @@ class Powercut:
 
         # A call no run sends, such as one with a typo, would make the
         # invariants that check it hold at every crash point.
+        # A single crash point does not run every recovery, so its calls may
+        # be sent only in the others.
         sent_calls = sorted(runs.sent_calls)
         never_sent = [
             f"{call}: checked by an invariant, but sent in no run; "
             f"sent: {', '.join(sent_calls) or 'none'}"
             for call in sorted(checked - runs.sent_calls)
+            if self.only_step is None
         ]
         if runs.failures or never_sent:
-            pytest.fail(format_report(steps, runs.failures, never_sent), pytrace=False)
+            report = format_report(steps, runs.failures, never_sent, self.list_steps)
+            pytest.fail(report, pytrace=False)
+
+    def _crash_points(self, steps: Sequence[Step], runs: "_Runs") -> Sequence[int]:
+        if self.only_step is None:
+            return range(len(steps))
+        if not 1 <= self.only_step <= len(steps):
+            pytest.fail(
+                f"--powercut-step {self.only_step}: the scenario has "
+                f"{len(steps)} step{'' if len(steps) == 1 else 's'}",
+                pytrace=False,
+            )
+        # Errors raise where they happen, so that --pdb stops there.
+        runs.raise_errors = True
+        return [self.only_step - 1]
 
 
 class _Runs:
@@ -124,6 +150,8 @@ class _Runs:
         self.invariants = invariants
         self.sent = sent
         self.failures: dict[int | None, list[str]] = {}
+        # Whether errors in crash runs raise instead of being reported.
+        self.raise_errors = False
         # The calls sent in any run, recovery included.
         self.sent_calls: set[str] = set()
         self.after_crash: dict[int, list[str]] = {}
@@ -199,6 +227,8 @@ class _Runs:
                 ):
                     self.recover()
             except Exception as error:
+                if self.raise_errors:
+                    raise
                 fail(f"recover raised {format_exception(error)}")
                 return steps
 
@@ -206,11 +236,13 @@ class _Runs:
             try:
                 invariant()
             except AssertionError as error:
+                if self.raise_errors and crash_at is not None:
+                    raise
                 message = str(error).splitlines()[0] if str(error) else "failed"
                 fail(f"{_name(invariant)}: {message}")
             except Exception as error:
                 # Without a crash, an error is most likely a bug in the test.
-                if crash_at is None:
+                if crash_at is None or self.raise_errors:
                     raise
                 fail(f"{_name(invariant)} raised {format_exception(error)}")
         return steps
@@ -248,6 +280,20 @@ def _unusable_crash_run(
     return None
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.getgroup("powercut").addoption(
+        "--powercut-step",
+        type=int,
+        metavar="N",
+        help="run only crash point N of each powercut.run, to debug it: "
+        "failures raise where they happen, such as for --pdb",
+    )
+
+
 @pytest.fixture
 def powercut(request: pytest.FixtureRequest) -> Powercut:
-    return Powercut(databases=_django_orm.allowed_databases(request.node))
+    return Powercut(
+        databases=_django_orm.allowed_databases(request.node),
+        only_step=request.config.getoption("powercut_step"),
+        list_steps=request.config.getoption("verbose") > 0,
+    )
