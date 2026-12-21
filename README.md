@@ -95,7 +95,12 @@ powercut.run(scenario, *, setup=None, recover=None, invariants=())
 - **`scenario`**: the operation under test, as a function with no arguments.
 - **`setup`**: builds the starting state. It runs before every run, after the database is emptied.
 - **`recover`**: what your system runs after a restart, such as a reconciliation job.
-- **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending. To know what reached a provider, read `powercut.sent`: the HTTP requests that reached a provider in the current run, recovery included. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `headers`, `body`, `json()` and the response's `status_code`, which is `None` when sending raised after connecting, such as on a timeout. Requests that failed to connect, such as a refused connection, are left out. A request that reached the provider was not necessarily executed: the provider may have rejected it, or deduplicated a retry by its idempotency key. One that timed out may have been executed all the same.
+- **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending.
+
+It has two attributes to read:
+
+- **`powercut.steps`**: the labels of the steps found in the run without a crash, such as `"after INSERT INTO loans_payout"` or `"before POST https://provider.example/payouts"`. Copy calls for the ready-made invariants from here.
+- **`powercut.sent`**: the HTTP requests that reached a provider in the current run, recovery included. Read it in invariants: once `run` returns, it holds only the last run's requests. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `headers`, `body`, `json()` and the response's `status_code`, which is `None` when sending raised after connecting, such as on a timeout. Requests that failed to connect, such as a refused connection, are left out. A request that reached the provider was not necessarily executed: the provider may have rejected it, or deduplicated a retry by its idempotency key. One that timed out may have been executed all the same.
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
@@ -174,7 +179,7 @@ Write your own invariants for rules specific to your system.
 - One crash per run: recovery itself is not crashed.
 - Threads and concurrent requests are not supported.
 - Scenarios must take the same steps on every run. Crash points a run does not reach are reported.
-- Each run starts from an empty database, so create test data in `setup`, not in fixtures.
+- Each run starts from an empty database, so create test data in `setup`, not in fixtures. Emptying it also removes rows created by data migrations, such as seeded reference data: create those in `setup` too. Content types and permissions are recreated.
 - Each crash point is a full run with real commits. Keep scenarios short, or mark powercut tests and deselect them locally with `-m "not <marker>"`.
 - A fake provider is your model of the real one. If the model is wrong, so are the results.
 
