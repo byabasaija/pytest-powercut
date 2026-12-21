@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - 2026-12-21
+## [0.3.0] - 2026-12-22
+
+Tests that passed with 0.2.0 may fail or report differently: commits are new steps, so step lists and reports change; a scenario without steps fails; a ready-made invariant whose call is never sent fails; and requests that time out appear in `powercut.sent`. Each such failure points to a test that proved less than it seemed.
 
 ### Added
 
@@ -11,6 +13,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- `SentRequest` has two new required fields, `status_code` and `headers`, so code that creates one, such as a test of an invariant, must pass them.
 - A request whose sending raised after connecting, such as on a timeout or a dropped connection, is recorded in `powercut.sent` with `status_code` None, since the provider may have executed it. It was left out. Requests that failed to connect, such as a refused connection or a failed DNS lookup, are still left out.
 
 ### Fixed

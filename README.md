@@ -168,7 +168,7 @@ Write your own invariants for rules specific to your system.
 ## Limitations
 
 - Supports the Django ORM, `requests` and `httpx.Client`. Async code, `httpx.AsyncClient` and SQLAlchemy are not supported yet.
-- Only database writes and HTTP calls are steps. Other side effects, such as files, email or task queues, are neither crash points nor refused after a crash.
+- Only database writes, commits and HTTP calls are steps. Other side effects, such as files, email or task queues, are neither crash points nor refused after a crash.
 - One crash per run: recovery itself is not crashed.
 - Threads and concurrent requests are not supported.
 - Scenarios must take the same steps on every run. Crash points a run does not reach are reported.
