@@ -589,12 +589,14 @@ def test_records_the_requests_that_reached_the_provider(project):
             get = (f"GET {URL}", b"")
             assert seen == [[post, get], [get], [post, get]]
             assert powercut.sent[0].json() == {"reference": "c-1"}
+            assert powercut.sent[0].status_code == 200
+            assert powercut.sent[0].headers["content-type"] == "application/json"
         """
     )
     project.runpytest().assert_outcomes(passed=1)
 
 
-def test_records_httpx_request_bodies(project):
+def test_records_httpx_requests(project):
     project.makepyfile(
         """
         import httpx
@@ -604,13 +606,19 @@ def test_records_httpx_request_bodies(project):
             def scenario():
                 transport = httpx.MockTransport(lambda request: httpx.Response(201))
                 with httpx.Client(transport=transport) as client:
-                    client.post("https://provider.test/orders", json={"id": 7})
+                    client.post(
+                        "https://provider.test/orders",
+                        json={"id": 7},
+                        headers={"Idempotency-Key": "order-7"},
+                    )
 
             powercut.run(scenario=scenario)
 
             [request] = powercut.sent
             assert request.call == "POST https://provider.test/orders"
             assert request.json() == {"id": 7}
+            assert request.status_code == 201
+            assert request.headers["idempotency-key"] == "order-7"
         """
     )
     project.runpytest().assert_outcomes(passed=1)
@@ -649,3 +657,53 @@ def test_names_invariants_without_a_name_of_their_own(project):
         ["no crash", "  at_most: 1 charges", "  NoCharges: charged"],
         consecutive=True,
     )
+
+
+def test_records_requests_without_a_response(project):
+    project.makepyfile(
+        """
+        import httpx
+        import requests
+        import responses
+
+
+        def timed_out(request):
+            raise httpx.ReadTimeout("timed out", request=request)
+
+
+        def test_sent(powercut):
+            def scenario():
+                with responses.RequestsMock() as mock:
+                    mock.post(
+                        "https://provider.test/charges",
+                        body=requests.exceptions.ReadTimeout(),
+                    )
+                    try:
+                        requests.post("https://provider.test/charges")
+                    except requests.exceptions.Timeout:
+                        pass
+                transport = httpx.MockTransport(timed_out)
+                with httpx.Client(transport=transport) as client:
+                    try:
+                        client.post("https://provider.test/orders")
+                    except httpx.TimeoutException:
+                        pass
+
+            seen = []
+
+            def record():
+                seen.append([(r.call, r.status_code) for r in powercut.sent])
+
+            powercut.run(scenario=scenario, invariants=[record])
+
+            assert powercut.steps == [
+                "before POST https://provider.test/charges",
+                "before POST https://provider.test/orders",
+            ]
+            assert seen[0] == [
+                ("POST https://provider.test/charges", None),
+                ("POST https://provider.test/orders", None),
+            ]
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)

@@ -56,6 +56,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 - Reset all state in `setup`: caches, cached tokens, the fake's records.
 - If recovery only handles work that is minutes old, move the clock forward in `recover`, for example by patching `django.utils.timezone.now`.
 - Call a thread's target directly from the scenario.
+- `at_most_once` is for providers that execute every request. If the provider deduplicates by idempotency key, check `same_idempotency_key(call, header="Idempotency-Key", per=...)` instead: every request has a key, every retry of an operation reuses it, and no two operations share one.
 - Copy calls for the helpers from `powercut.steps` or the report, such as `"POST https://provider.example/payouts/{id}"`.
 
 ## Check the test

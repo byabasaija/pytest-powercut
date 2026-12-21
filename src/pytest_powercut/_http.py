@@ -1,9 +1,9 @@
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -18,13 +18,19 @@ class SentRequest:
     """An HTTP request that reached the provider.
 
     `call` is its method and URL as in step labels, such as
-    "POST https://provider.example/payouts/{id}".
+    "POST https://provider.example/payouts/{id}". `status_code` is the
+    provider's response; a request it accepted may still not have been
+    executed, such as a retry it deduplicated by idempotency key. It is None
+    when sending raised, such as on a timeout: the provider may have executed
+    the request all the same. `headers` are case-insensitive.
     """
 
     call: str
     method: str
     url: str
     body: bytes
+    status_code: int | None
+    headers: Mapping[str, str] = field(compare=False)
 
     def json(self) -> Any:
         return json.loads(self.body)
@@ -99,8 +105,25 @@ def watch_send(
         call = call_label(request.method, request.url)
         before_effect(call)
         on_step(f"before {call}")
-        response = original_send(client, request, **kwargs)
-        on_sent(SentRequest(call, request.method, str(request.url), _body(request)))
+
+        def sent(status_code: int | None) -> SentRequest:
+            return SentRequest(
+                call=call,
+                method=request.method,
+                url=str(request.url),
+                body=_body(request),
+                status_code=status_code,
+                headers=request.headers.copy(),
+            )
+
+        try:
+            response = original_send(client, request, **kwargs)
+        except Exception:
+            # A timeout or a dropped connection says nothing of whether the
+            # provider received the request, so it counts as sent.
+            on_sent(sent(None))
+            raise
+        on_sent(sent(response.status_code))
         on_step(f"after {call} (response lost)")
         return response
 

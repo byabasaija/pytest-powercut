@@ -50,6 +50,139 @@ def test_at_most_once_finds_a_request_repeated_by_recovery(project):
     result.stdout.no_fnmatch_line("*sent 2 times with key (*")
 
 
+def test_same_idempotency_key_finds_a_retry_with_a_new_key(project):
+    project.makepyfile(
+        test_keys="""
+        import uuid
+
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import same_idempotency_key
+
+        KEYS = same_idempotency_key(
+            f"POST {URL}",
+            header="Idempotency-Key",
+            per=lambda r: r.json()["reference"],
+        )
+
+
+        def charge(key):
+            requests.post(
+                URL, json={"reference": "c-1"}, headers={"Idempotency-Key": key}
+            )
+
+
+        def test_new_key_per_attempt(powercut, setup, ledger):
+            def attempt():
+                charge(str(uuid.uuid4()))
+                ledger.append("c-1")
+
+            def recover():
+                if not ledger:
+                    attempt()
+
+            powercut.run(
+                setup=setup, scenario=attempt, recover=recover, invariants=[KEYS]
+            )
+
+
+        def test_key_kept_for_retries(powercut, setup, ledger):
+            def attempt():
+                charge("charge-c-1")
+                ledger.append("c-1")
+
+            def recover():
+                if not ledger:
+                    attempt()
+
+            powercut.run(
+                setup=setup, scenario=attempt, recover=recover, invariants=[KEYS]
+            )
+        """
+    )
+    result = project.runpytest("-v")
+
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*::test_new_key_per_attempt FAILED*",
+            "*::test_key_kept_for_retries PASSED*",
+        ]
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "step 2/2: crash after POST https://provider.test/charges (response lost)",
+            "*",
+            "*",
+            "  same_idempotency_key POST https://provider.test/charges: "
+            "2 keys for 'c-1': '*', '*'",
+        ],
+        consecutive=True,
+    )
+
+
+def test_same_idempotency_key_finds_a_missing_or_shared_key(project):
+    project.makepyfile(
+        test_keys="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import same_idempotency_key
+
+
+        def charge(reference, headers):
+            requests.post(URL, json={"reference": reference}, headers=headers)
+
+
+        def check(**key):
+            return same_idempotency_key(
+                f"POST {URL}", per=lambda r: r.json()["reference"], **key
+            )
+
+
+        def test_missing(powercut, provider):
+            powercut.run(
+                scenario=lambda: charge("c-1", {}),
+                invariants=[check(header="Idempotency-Key")],
+            )
+
+
+        def test_shared(powercut, provider):
+            def scenario():
+                charge("c-1", {"Idempotency-Key": "k-1"})
+                charge("c-2", {"Idempotency-Key": "k-1"})
+
+            powercut.run(
+                scenario=scenario,
+                invariants=[check(key=lambda r: r.headers.get("Idempotency-Key"))],
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=2)
+    call = "same_idempotency_key POST https://provider.test/charges"
+    result.stdout.fnmatch_lines([f"  {call}: sent without a key for 'c-1'"])
+    result.stdout.fnmatch_lines(
+        [f"  {call}: key 'k-1' used for 2 operations: 'c-1', 'c-2'"]
+    )
+
+
+def test_same_idempotency_key_needs_one_way_to_read_the_key():
+    from pytest_powercut.invariants import same_idempotency_key
+
+    with pytest.raises(TypeError, match="one of header or key"):
+        same_idempotency_key("POST https://provider.test/charges", per=str)
+    with pytest.raises(TypeError, match="one of header or key"):
+        same_idempotency_key(
+            "POST https://provider.test/charges",
+            per=str,
+            header="Idempotency-Key",
+            key=str,
+        )
+
+
 def test_helpers_check_only_their_call(project):
     project.makepyfile(
         test_status="""
