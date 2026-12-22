@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 import pytest
 
 from pytest_powercut import _django_orm, _effects, _httpx, _requests
-from pytest_powercut._effects import EffectCall, current_calls
+from pytest_powercut._effects import EffectCall, current_calls, current_in_flight
 from pytest_powercut._http import SentRequest, checked_calls, current_sent
 from pytest_powercut._report import (
     Point,
@@ -61,6 +61,13 @@ class Powercut:
         self.sent: list[SentRequest] = []
         # The same for calls to the functions in effects=.
         self.calls: list[EffectCall] = []
+
+    @property
+    def in_flight(self) -> SentRequest | EffectCall | None:
+        """The request or call in flight at the crash or timeout of the
+        current run: sent, but its response or result lost. None in the run
+        without a crash and at a crash before a call. Read it in invariants."""
+        return current_in_flight.get()
 
     def run(
         self,
@@ -127,6 +134,7 @@ class Powercut:
         checked: set[str] = set()
         sent_token = current_sent.set(self.sent)
         calls_token = current_calls.set(self.calls)
+        in_flight_token = current_in_flight.set(None)
         checked_token = checked_calls.set(checked)
         _django_orm.require_real_commits(self.databases)
         try:
@@ -142,6 +150,7 @@ class Powercut:
         finally:
             current_sent.reset(sent_token)
             current_calls.reset(calls_token)
+            current_in_flight.reset(in_flight_token)
             checked_calls.reset(checked_token)
 
         for point, events in runs.after_crash.items():
@@ -266,6 +275,9 @@ class _Runs:
         steps: list[Step] = []
         http_calls: list[Step] = []
         crashed = timed_out = False
+        # The last request or call sent, until the next step.
+        just_sent: SentRequest | EffectCall | None = None
+        current_in_flight.set(None)
 
         def fail(message: str) -> None:
             self.failures.setdefault(point, []).append(message)
@@ -280,11 +292,26 @@ class _Runs:
                 raise Crash(effect)
 
         def on_step(label: str) -> None:
-            nonlocal crashed
+            nonlocal crashed, just_sent
+            sent, just_sent = just_sent, None
             steps.append(Step(label, project_frame()))
             if len(steps) - 1 == crash_at:
                 crashed = True
+                if sent and label.startswith(f"after {sent.call} ("):
+                    current_in_flight.set(sent)
                 raise Crash(label)
+
+        def on_sent(request: SentRequest) -> None:
+            nonlocal just_sent
+            self.sent.append(request)
+            just_sent = request
+            if timed_out and current_in_flight.get() is None:
+                current_in_flight.set(request)
+
+        def on_called(call: EffectCall) -> None:
+            nonlocal just_sent
+            self.calls.append(call)
+            just_sent = call
 
         def times_out(call: str) -> bool:
             nonlocal timed_out
@@ -307,11 +334,9 @@ class _Runs:
         try:
             with (
                 _django_orm.watch_writes(self.databases, before_effect, on_step),
-                _requests.watch_calls(
-                    before_effect, on_step, self.sent.append, times_out
-                ),
-                _httpx.watch_calls(before_effect, on_step, self.sent.append, times_out),
-                _effects.watch(self.targets, before_effect, on_step, self.calls.append),
+                _requests.watch_calls(before_effect, on_step, on_sent, times_out),
+                _httpx.watch_calls(before_effect, on_step, on_sent, times_out),
+                _effects.watch(self.targets, before_effect, on_step, on_called),
             ):
                 self.scenario()
         except Crash:

@@ -12,14 +12,16 @@ from collections import Counter
 from collections.abc import Callable, Hashable, Iterable
 from typing import Any
 
-from pytest_powercut._effects import EffectCall, current_calls
+from pytest_powercut._effects import EffectCall, current_calls, current_in_flight
 from pytest_powercut._http import SentRequest, checked_calls, current_sent
 
 Invariant = Callable[[], None]
 Record = SentRequest | EffectCall
 
 
-def at_most_once(call: str, *, key: Callable[[Any], Hashable]) -> Invariant:
+def at_most_once(
+    call: str, *, key: Callable[[Any], Hashable], allow_in_flight: bool = False
+) -> Invariant:
     """Nothing done twice: no two sent requests or calls for `call` share a key.
 
     For a provider that executes every request it receives. One that
@@ -31,12 +33,27 @@ def at_most_once(call: str, *, key: Callable[[Any], Hashable]) -> Invariant:
     `lambda c: c.kwargs["phone"]` for a call. There is no default: a whole
     request or the repr of the arguments can differ on every attempt, such
     as with a signed body or a request ID, and then nothing ever repeats.
+
+    With `allow_in_flight`, the operation in flight at the crash or timeout
+    may be done twice: once by the lost call and once by its retry. That is
+    the best a provider without idempotency keys allows, such as most SMS
+    and email APIs. Any other repeat still fails.
     """
 
     def check() -> None:
         records = _sent(call)
         counts = Counter(key(record) for record in records)
-        repeated = [(value, count) for value, count in counts.items() if count > 1]
+        in_flight = current_in_flight.get()
+        retried = (
+            key(in_flight)
+            if allow_in_flight and in_flight is not None and in_flight.call == call
+            else None
+        )
+        repeated = [
+            (value, count)
+            for value, count in counts.items()
+            if count > (2 if retried is not None and value == retried else 1)
+        ]
         if repeated:
             value, count = repeated[0]
             raise AssertionError(

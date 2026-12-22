@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest import mock
 
-from pytest_powercut._http import BeforeEffect, OnStep
+from pytest_powercut._http import BeforeEffect, OnStep, SentRequest
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,10 @@ OnCalled = Callable[[EffectCall], None]
 
 # The effect calls of the current powercut.run, for ready-made invariants.
 current_calls: ContextVar[list[EffectCall]] = ContextVar("current_calls")
+# The request or call whose response or result the current run lost, or None.
+current_in_flight: ContextVar[SentRequest | EffectCall | None] = ContextVar(
+    "current_in_flight", default=None
+)
 
 
 @dataclass(frozen=True)

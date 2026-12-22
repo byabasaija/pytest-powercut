@@ -129,6 +129,40 @@ def test_records_calls_in_recovery_without_making_them_steps(outbox):
     )
 
 
+def test_at_most_once_allows_the_retry_of_the_effect_in_flight(outbox):
+    outbox.makepyfile(
+        test_retry="""
+        import outbox
+        from pytest_powercut.invariants import at_most_once
+
+
+        def test_notify(powercut, ledger):
+            def scenario():
+                outbox.send("+256700000001", "paid")
+                ledger.append("notified")
+
+            def recover():
+                if not ledger:
+                    scenario()
+
+            powercut.run(
+                setup=ledger.clear,
+                scenario=scenario,
+                recover=recover,
+                effects=["outbox.send"],
+                invariants=[
+                    at_most_once(
+                        "outbox.send", key=lambda c: c.args[0], allow_in_flight=True
+                    )
+                ],
+            )
+
+            assert powercut.in_flight is None
+        """
+    )
+    outbox.runpytest().assert_outcomes(passed=1)
+
+
 def test_refuses_calls_after_the_crash(outbox):
     outbox.makepyfile(
         test_cleanup="""

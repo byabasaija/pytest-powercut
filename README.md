@@ -116,11 +116,12 @@ powercut.run(
 - **`timeouts`**: whether to add a timeout run at each HTTP call. See [Timeouts](#timeouts).
 - **`reset`**: a function that replaces emptying the written tables, called before every run, the first included. Use it for writes powercut does not see, such as from database triggers or another connection, or for a database role that cannot see every row, such as under row-level security. `reset=powercut.flush` empties every table, as Django's `flush` does: it needs `TRUNCATE` rights and is slower.
 
-It has three attributes to read:
+It has four attributes to read:
 
 - **`powercut.steps`**: the labels of the steps found in the run without a crash, such as `"after INSERT INTO loans_payout"` or `"before POST https://provider.example/payouts"`. Copy calls for the ready-made invariants from here.
 - **`powercut.sent`**: the HTTP requests that reached a provider in the current run, recovery included. Read it in invariants: once `run` returns, it holds only the last run's requests. Each has `call` (such as `"POST https://provider.example/payouts/{id}"`), `method`, `url`, `headers`, `body`, `json()` and the response's `status_code`, which is `None` when sending raised after connecting, such as on a timeout. Requests that failed to connect, such as a refused connection, are left out. A request that reached the provider was not necessarily executed: the provider may have rejected it, or deduplicated a retry by its idempotency key. One that timed out may have been executed all the same.
 - **`powercut.calls`**: the same for calls to the functions in `effects`. Each has `call` (its dotted path), `args`, `kwargs` and `exception`, which is what the call raised, or `None` if it returned. A call that raised is still recorded, since it may have taken effect.
+- **`powercut.in_flight`**: the request or call in flight at the crash or timeout of the current run: sent, but its response or result lost. It is `None` in the run without a crash and at a crash before a call. Read it in invariants.
 
 Django tests must use `@pytest.mark.django_db(transaction=True)`, so that commits are real.
 
@@ -156,6 +157,8 @@ powercut.run(
 ```
 
 Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. The test fails if a helper's call is sent in no run, recovery included, so a call with a typo cannot make it pass. `at_most_once` checks that nothing is sent twice, the rule for a provider that executes every request it receives. Its `key` returns what identifies the operation, such as a reference in the body. It is required: a whole request often differs on every attempt, such as with a signed body, a timestamp or a request ID, and then nothing ever repeats and the check cannot fail.
+
+Without idempotency keys, as with most SMS and email providers, a call whose response is lost cannot be told apart from one never made, so exactly once is impossible. The best guarantee is that only the call in flight at the crash is done twice. Check it with `allow_in_flight=True`: the key of `powercut.in_flight` may be sent twice, and any other repeat still fails.
 
 If the provider deduplicates by idempotency key, a retry is safe, and the rule is about keys: every request has one, every retry reuses its operation's key, and no two operations share a key, or the provider drops the second as a duplicate. Check it with `same_idempotency_key` instead of `at_most_once`:
 
