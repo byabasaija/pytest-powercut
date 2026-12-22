@@ -19,25 +19,23 @@ Invariant = Callable[[], None]
 Record = SentRequest | EffectCall
 
 
-def at_most_once(
-    call: str, *, key: Callable[[Any], Hashable] | None = None
-) -> Invariant:
+def at_most_once(call: str, *, key: Callable[[Any], Hashable]) -> Invariant:
     """Nothing done twice: no two sent requests or calls for `call` share a key.
 
     For a provider that executes every request it receives. One that
     deduplicates by idempotency key makes a retry safe: check
     `same_idempotency_key` instead.
 
-    The key defaults to the whole request: method, URL and body, or for an
-    effect, the repr of its arguments. When they hold values generated per attempt, such
-    as a request ID, pass what identifies the operation instead, for example
-    `key=lambda r: r.json()["reference"]` or `key=lambda c: c.kwargs["phone"]`.
+    `key` returns what identifies the operation, such as
+    `lambda r: r.json()["reference"]` for a request or
+    `lambda c: c.kwargs["phone"]` for a call. There is no default: a whole
+    request or the repr of the arguments can differ on every attempt, such
+    as with a signed body or a request ID, and then nothing ever repeats.
     """
-    key_of = key or _whole
 
     def check() -> None:
         records = _sent(call)
-        counts = Counter(key_of(record) for record in records)
+        counts = Counter(key(record) for record in records)
         repeated = [(value, count) for value, count in counts.items() if count > 1]
         if repeated:
             value, count = repeated[0]
@@ -148,12 +146,6 @@ def _sent(call: str) -> list[Record]:
     checked_calls.get().add(call)
     records: list[Record] = [*sent, *current_calls.get()]
     return [record for record in records if record.call == call]
-
-
-def _whole(record: Record) -> Hashable:
-    if isinstance(record, EffectCall):
-        return _content(record)
-    return (record.method, record.url, record.body)
 
 
 def _content(record: Record) -> object:

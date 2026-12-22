@@ -155,7 +155,7 @@ powercut.run(
 )
 ```
 
-Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. The test fails if a helper's call is sent in no run, recovery included, so a call with a typo cannot make it pass. `at_most_once` checks that nothing is sent twice, the rule for a provider that executes every request it receives. It compares whole requests unless you give a `key`: pass what identifies the operation when the body holds values generated per attempt.
+Calls are matched as they appear in step labels; copy them from `powercut.steps` or a report. The test fails if a helper's call is sent in no run, recovery included, so a call with a typo cannot make it pass. `at_most_once` checks that nothing is sent twice, the rule for a provider that executes every request it receives. Its `key` returns what identifies the operation, such as a reference in the body. It is required: a whole request often differs on every attempt, such as with a signed body, a timestamp or a request ID, and then nothing ever repeats and the check cannot fail.
 
 If the provider deduplicates by idempotency key, a retry is safe, and the rule is about keys: every request has one, every retry reuses its operation's key, and no two operations share a key, or the provider drops the second as a duplicate. Check it with `same_idempotency_key` instead of `at_most_once`:
 
@@ -195,7 +195,7 @@ Each call is a step, before and after, such as `"before loans.sms.send"` and `"a
 
 Name a function where your code looks it up, as with `mock.patch`: if `loans/views.py` does `from loans.sms import send`, name `loans.views.send`. Functions, methods, class and static methods, and methods of an object, such as a Celery task's `delay`, are supported. A path that cannot be found fails the test.
 
-The ready-made invariants check effects by their path. `at_most_once` compares the `repr` of the arguments unless you give a `key`: pass one when an argument's `repr` differs between equal objects, such as `<Client object at 0x10a3f>`. `same_idempotency_key` reads the key with `key`, as an effect has no headers.
+The ready-made invariants check effects by their path. For an effect, `at_most_once`'s `key` receives the call, such as `lambda c: c.kwargs["phone"]`. `same_idempotency_key` reads the key with `key`, as an effect has no headers.
 
 ## Timeouts
 
