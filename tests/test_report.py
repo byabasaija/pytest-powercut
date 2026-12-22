@@ -1,7 +1,9 @@
 import os
 import traceback
 
-from pytest_powercut._report import format_location
+import pytest
+
+from pytest_powercut._report import format_location, shell_quote
 
 
 def frame_in(directory):
@@ -89,6 +91,18 @@ def test_report_ends_with_the_command_for_a_failing_timeout(project):
         [
             "powercut: 1 of 1 timeouts failed",
             "run only timeout 1: "
-            "pytest 'test_rerun.py::test_charge[100]' --powercut-timeout 1 --pdb",
+            f"pytest {shell_quote('test_rerun.py::test_charge[100]')} "
+            "--powercut-timeout 1 --pdb",
         ]
     )
+
+
+@pytest.mark.parametrize(
+    ("windows", "quoted"),
+    [
+        (False, "'test_pay.py::test_charge[cash payment]'"),
+        (True, '"test_pay.py::test_charge[cash payment]"'),
+    ],
+)
+def test_rerun_command_quotes_for_the_shell(windows, quoted):
+    assert shell_quote("test_pay.py::test_charge[cash payment]", windows) == quoted
