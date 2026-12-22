@@ -610,6 +610,57 @@ def test_refuses_writes_after_the_crash(example):
     )
 
 
+def test_reset_replaces_emptying_the_written_tables(example):
+    example.makepyfile(
+        test_custom_reset="""
+        import pytest
+
+        from loans.models import Loan
+
+        resets = []
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_custom_reset(powercut):
+            def scenario():
+                assert Loan.objects.count() == len(resets) - 1
+                Loan.objects.create(phone="+256700000001", amount=100)
+
+            powercut.run(scenario=scenario, reset=lambda: resets.append(1))
+
+            assert len(resets) == 1 + len(powercut.steps)
+        """
+    )
+    example.runpytest_subprocess("test_custom_reset.py").assert_outcomes(passed=1)
+
+
+def test_flush_empties_every_table(example):
+    example.makepyfile(
+        test_flush="""
+        import pytest
+        from django.contrib.auth.models import Permission
+
+        from loans.models import Loan, Payout
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_flush(powercut):
+            Loan.objects.create(phone="+256700000001", amount=100)
+
+            def scenario():
+                assert not Loan.objects.exists()
+                assert Permission.objects.filter(codename="add_loan").exists()
+                loan = Loan.objects.create(phone="+256700000002", amount=100)
+                Payout.objects.create(loan=loan, reference="p-1", amount=100)
+
+            powercut.run(scenario=scenario, reset=powercut.flush)
+
+            assert len(powercut.steps) == 2
+        """
+    )
+    example.runpytest_subprocess("test_flush.py").assert_outcomes(passed=1)
+
+
 def test_reset_keeps_content_types_and_permissions(example):
     example.makepyfile(
         test_framework_tables="""
