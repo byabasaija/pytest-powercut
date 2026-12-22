@@ -16,9 +16,11 @@ except ImportError:
 
 # INSERT also matches SQLite's "INSERT OR IGNORE INTO" and MySQL's
 # "INSERT IGNORE INTO", which Django emits for bulk_create(ignore_conflicts=True).
+# A name, quoted or not: "audit-log", `audit-log` or audit_log.
+NAME = r"(?:\"[^\"]+\"|`[^`]+`|\w+)"
 WRITE = re.compile(
     r"(?:(INSERT)\s+(?:OR\s+\w+\s+|IGNORE\s+)?INTO|(REPLACE)\s+INTO|(MERGE)\s+INTO"
-    r"|(UPDATE)|(DELETE)\s+FROM)\s+((?:[\"`]?\w+[\"`]?\.)?[\"`]?\w+)",
+    rf"|(UPDATE)|(DELETE)\s+FROM)\s+((?:{NAME}\.)?{NAME})",
     re.I,
 )
 STATEMENTS = ("INSERT INTO", "REPLACE INTO", "MERGE INTO", "UPDATE", "DELETE FROM")
@@ -28,8 +30,10 @@ CTE_BODY = re.compile(r"\bAS\s+(?:NOT\s+)?(?:MATERIALIZED\s+)?\(", re.I)
 
 class Write(NamedTuple):
     statement: str
-    # Unquoted, with its schema if the SQL names one: "billing.loans_loan".
+    # Unquoted, with its schema if the SQL names one: billing.loans_loan.
     table: str
+    # As the SQL names it, quotes included: "billing"."loans_loan".
+    name: str
 
     def __str__(self) -> str:
         return f"{self.statement} {self.table}"
@@ -48,7 +52,7 @@ def writes(sql: str) -> list[Write]:
                 for name, matched in zip(STATEMENTS, statements, strict=True)
                 if matched
             )
-            found.append(Write(name, re.sub(r"[\"`]", "", table)))
+            found.append(Write(name, re.sub(r"[\"`]", "", table), table))
     return found
 
 
@@ -157,7 +161,8 @@ def require_real_commits(databases: Sequence[str]) -> None:
 def track_tables(
     databases: Sequence[str], tables: dict[str, set[str]]
 ) -> Iterator[None]:
-    """Add each table a statement writes to tables[alias]."""
+    """Add each table a statement writes to tables[alias], named as the
+    statement names it."""
     with ExitStack() as stack:
         for alias in databases:
             written = tables.setdefault(alias, set())
@@ -170,7 +175,7 @@ def track_tables(
                 context: Any,
                 written: set[str] = written,
             ) -> Any:
-                written.update(write.table for write in writes(sql))
+                written.update(write.name for write in writes(sql))
                 return execute(sql, params, many, context)
 
             stack.enter_context(connections[alias].execute_wrapper(execute_wrapper))
@@ -187,11 +192,8 @@ def empty(tables: dict[str, set[str]]) -> None:
         if not names:
             continue
         connection = connections[alias]
-        quote = connection.ops.quote_name
-        quoted = [
-            ".".join(quote(part) for part in table.split("."))
-            for table in sorted(names)
-        ]
+        # Each name as the code's SQL wrote it, so it means the same table.
+        quoted = sorted(names)
         try:
             # Foreign keys are checked at commit or not at all, so the order
             # of the deletes does not matter.
