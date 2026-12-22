@@ -4,7 +4,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
-Tests that passed with 0.4.0 may fail: IDs are no longer reset between runs, and rows created before `powercut.run` are no longer removed. Pass `reset=powercut.flush` to empty every table as before. `at_most_once` without `key` now raises `TypeError`: pass what identifies the operation, such as `key=lambda r: r.json()["reference"]`.
+## [0.5.0] - 2026-12-22
+
+Tests that passed with 0.4.0 may fail: IDs are no longer reset between runs, and rows created before `powercut.run` are no longer removed. Pass `reset=powercut.flush` to empty every table as before. `at_most_once` without `key` now raises `TypeError`: pass what identifies the operation, such as `key=lambda r: r.json()["reference"]`. Commits with `on_commit` callbacks have a new step label, so tests that compare `powercut.steps` may need updating.
 
 ### Added
 
@@ -95,7 +97,8 @@ Initial release.
 - A failure report grouped by crash point, with the line of code that performed each step. Crash points a run does not reach, and crashes caught by the code under test, are reported.
 - Between runs, the databases the test may use are flushed as Django's transactional tests do.
 
-[Unreleased]: https://github.com/byabasaija/pytest-powercut/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/byabasaija/pytest-powercut/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/byabasaija/pytest-powercut/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/byabasaija/pytest-powercut/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/byabasaija/pytest-powercut/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/byabasaija/pytest-powercut/compare/v0.1.1...v0.2.0
