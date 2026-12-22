@@ -26,7 +26,6 @@ def test_at_most_once_finds_a_request_repeated_by_recovery(project):
                 scenario=charge,
                 recover=recover,
                 invariants=[
-                    at_most_once(f"POST {URL}"),
                     at_most_once(f"POST {URL}", key=lambda r: r.json()["reference"]),
                 ],
                 timeouts=False,
@@ -48,7 +47,13 @@ def test_at_most_once_finds_a_request_repeated_by_recovery(project):
         ],
         consecutive=True,
     )
-    result.stdout.no_fnmatch_line("*sent 2 times with key (*")
+
+
+def test_at_most_once_requires_a_key():
+    from pytest_powercut.invariants import at_most_once
+
+    with pytest.raises(TypeError, match="key"):
+        at_most_once("POST https://provider.test/charges")
 
 
 def test_same_idempotency_key_finds_a_retry_with_a_new_key(project):
@@ -257,7 +262,10 @@ def test_helpers_check_only_their_call(project):
                 requests.get(URL)
                 requests.get(URL)
 
-            powercut.run(scenario=scenario, invariants=[at_most_once(f"POST {URL}")])
+            powercut.run(
+                scenario=scenario,
+                invariants=[at_most_once(f"POST {URL}", key=lambda r: r.url)],
+            )
         """
     )
     project.runpytest().assert_outcomes(passed=1)
@@ -280,7 +288,9 @@ def test_helpers_fail_when_their_call_is_never_sent(project):
             powercut.run(
                 scenario=scenario,
                 invariants=[
-                    at_most_once("POST https://provider.test/charge"),
+                    at_most_once(
+                        "POST https://provider.test/charge", key=lambda r: r.url
+                    ),
                     every_call_recorded(
                         "POST https://provider.test/charge", recorded=lambda r: True
                     ),
@@ -327,7 +337,7 @@ def test_helpers_accept_a_call_sent_only_by_recovery(project):
                 setup=setup,
                 scenario=scenario,
                 recover=recover,
-                invariants=[at_most_once(f"GET {URL}")],
+                invariants=[at_most_once(f"GET {URL}", key=lambda r: r.url)],
             )
         """
     )
@@ -411,4 +421,4 @@ def test_invariants_need_a_run():
     from pytest_powercut.invariants import at_most_once
 
     with pytest.raises(RuntimeError, match="only work inside powercut.run"):
-        at_most_once("POST https://provider.test/charges")()
+        at_most_once("POST https://provider.test/charges", key=lambda r: r.url)()

@@ -109,7 +109,7 @@ def test_records_calls_in_recovery_without_making_them_steps(outbox):
                 scenario=scenario,
                 recover=recover,
                 effects=["outbox.send"],
-                invariants=[at_most_once("outbox.send")],
+                invariants=[at_most_once("outbox.send", key=lambda c: c.args[0])],
             )
         """
     )
@@ -123,8 +123,7 @@ def test_records_calls_in_recovery_without_making_them_steps(outbox):
             "step 2/2: crash after outbox.send (result lost)",
             "*",
             "*",
-            "  at_most_once outbox.send: called 2 times with key "
-            "\"('+256700000001', 'paid')\"",
+            "  at_most_once outbox.send: called 2 times with key '+256700000001'",
         ],
         consecutive=True,
     )

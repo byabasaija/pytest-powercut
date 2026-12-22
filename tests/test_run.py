@@ -903,7 +903,7 @@ def test_single_crash_point_does_not_report_calls_sent_by_others(project):
                 setup=setup,
                 scenario=lambda: requests.post(URL),
                 recover=recover,
-                invariants=[at_most_once(f"GET {URL}")],
+                invariants=[at_most_once(f"GET {URL}", key=lambda r: r.url)],
             )
         """
     )
