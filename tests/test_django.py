@@ -328,6 +328,28 @@ def test_each_run_starts_without_the_rows_earlier_runs_wrote(example):
     example.runpytest_subprocess("test_reset.py").assert_outcomes(passed=1)
 
 
+def test_reset_covers_tables_written_by_earlier_runs_of_the_test(example):
+    example.makepyfile(
+        test_two_runs="""
+        import pytest
+
+        from loans.models import Loan
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_two_runs(powercut):
+            powercut.run(scenario=lambda: Loan.objects.create(phone="a", amount=1))
+
+            def second():
+                assert not Loan.objects.exists()
+                Loan.objects.create(phone="b", amount=1)
+
+            powercut.run(scenario=second)
+        """
+    )
+    example.runpytest_subprocess("test_two_runs.py").assert_outcomes(passed=1)
+
+
 def test_reset_keeps_rows_of_tables_no_run_writes(example):
     example.makepyfile(
         test_kept="""

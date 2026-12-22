@@ -64,6 +64,9 @@ class Powercut:
         self.sent: list[SentRequest] = []
         # The same for calls to the functions in effects=.
         self.calls: list[EffectCall] = []
+        # The tables written so far in this test, by database alias, across
+        # its powercut.run calls; each run starts with them empty.
+        self.tables: dict[str, set[str]] = {}
 
     @property
     def in_flight(self) -> SentRequest | EffectCall | None:
@@ -132,6 +135,7 @@ class Powercut:
             targets,
             self.sent,
             self.calls,
+            self.tables,
             reset,
         )
         checked: set[str] = set()
@@ -247,6 +251,7 @@ class _Runs:
         targets: Sequence[_effects.Target],
         sent: list[SentRequest],
         calls: list[EffectCall],
+        tables: dict[str, set[str]],
         reset: Action | None,
     ) -> None:
         self.databases = databases
@@ -265,9 +270,7 @@ class _Runs:
         # The calls sent in any run, recovery included.
         self.sent_calls: set[str] = set()
         self.after_crash: dict[Point, list[str]] = {}
-        # The tables written so far, by database alias; each run starts with
-        # them empty.
-        self.tables: dict[str, set[str]] = {}
+        self.tables = tables
 
     def run_once(self, point: Point | None = None) -> tuple[list[Step], list[Step]]:
         """Run once, crashing or timing out at point; return the steps and
