@@ -59,7 +59,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 - If the tests run as a database role that cannot see every row, such as under row-level security, or writes go through triggers or another connection, pass `reset=` with a function that empties the tables, or `reset=powercut.flush`.
 - If recovery only handles work that is minutes old, move the clock forward in `recover`, for example by patching `django.utils.timezone.now`.
 - Call a thread's target directly from the scenario.
-- `at_most_once` is for providers that execute every request. If the provider deduplicates by idempotency key, check `same_idempotency_key(call, header="Idempotency-Key", per=...)` instead: every request has a key, every retry of an operation reuses it, and no two operations share one.
+- `at_most_once` is for providers that execute every request. Without idempotency keys, a lost response makes one duplicate unavoidable: pass `allow_in_flight=True` to allow only the retry of the call in flight at the crash. If the provider deduplicates by idempotency key, check `same_idempotency_key(call, header="Idempotency-Key", per=...)` instead: every request has a key, every retry of an operation reuses it, and no two operations share one.
 - Copy calls for the helpers from `powercut.steps` or the report, such as `"POST https://provider.example/payouts/{id}"`.
 
 ## Check the test

@@ -56,6 +56,172 @@ def test_at_most_once_requires_a_key():
         at_most_once("POST https://provider.test/charges")
 
 
+def test_at_most_once_allows_the_retry_of_the_call_in_flight(project):
+    project.makepyfile(
+        test_retry="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import at_most_once
+
+
+        def test_charge(powercut, setup, ledger):
+            def charge():
+                requests.post(URL, json={"reference": "c-1"})
+                ledger.append("c-1")
+
+            def recover():
+                if not ledger:
+                    charge()
+
+            powercut.run(
+                setup=setup,
+                scenario=charge,
+                recover=recover,
+                invariants=[
+                    at_most_once(
+                        f"POST {URL}",
+                        key=lambda r: r.json()["reference"],
+                        allow_in_flight=True,
+                    )
+                ],
+            )
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+
+
+def test_at_most_once_allows_no_other_repeat(project):
+    project.makepyfile(
+        test_other="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import at_most_once
+
+
+        def test_charge(powercut, setup, ledger):
+            def charge():
+                requests.post(URL, json={"reference": "c-1"})
+                requests.get(URL)
+                ledger.append("c-1")
+
+            def recover():
+                if not ledger:
+                    requests.post(URL, json={"reference": "c-1"})
+
+            powercut.run(
+                setup=setup,
+                scenario=charge,
+                recover=recover,
+                invariants=[
+                    at_most_once(
+                        f"POST {URL}",
+                        key=lambda r: r.json()["reference"],
+                        allow_in_flight=True,
+                    )
+                ],
+                timeouts=False,
+            )
+        """
+    )
+    result = project.runpytest("-v")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "steps",
+            "  1. before POST https://provider.test/charges",
+            "  2. after POST https://provider.test/charges (response lost)",
+            "  3. before GET https://provider.test/charges  (failed)",
+            "  4. after GET https://provider.test/charges (response lost)  (failed)",
+        ],
+        consecutive=True,
+    )
+
+
+def test_at_most_once_allows_the_call_in_flight_only_one_retry(project):
+    project.makepyfile(
+        test_third="""
+        import requests
+
+        from conftest import URL
+        from pytest_powercut.invariants import at_most_once
+
+
+        def test_charge(powercut, setup, ledger):
+            def charge():
+                requests.post(URL, json={"reference": "c-1"})
+                ledger.append("c-1")
+
+            def recover():
+                if len(ledger) < 2:
+                    requests.post(URL, json={"reference": "c-1"})
+                    requests.post(URL, json={"reference": "c-1"})
+                    ledger.extend(["c-1", "c-1"])
+
+            powercut.run(
+                setup=setup,
+                scenario=charge,
+                recover=recover,
+                invariants=[
+                    at_most_once(
+                        f"POST {URL}",
+                        key=lambda r: r.json()["reference"],
+                        allow_in_flight=True,
+                    )
+                ],
+                timeouts=False,
+            )
+        """
+    )
+    result = project.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "step 2/2: crash after POST https://provider.test/charges (response lost)",
+            "*",
+            "*",
+            "  at_most_once POST https://provider.test/charges: "
+            "sent 3 times with key 'c-1'",
+        ],
+        consecutive=True,
+    )
+
+
+def test_in_flight_is_the_call_whose_response_was_lost(project):
+    project.makepyfile(
+        test_in_flight="""
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, provider):
+            seen = []
+
+            def scenario():
+                requests.post(URL)
+                requests.get(URL)
+
+            powercut.run(
+                scenario=scenario,
+                invariants=[
+                    lambda: seen.append(
+                        powercut.in_flight and powercut.in_flight.method
+                    )
+                ],
+            )
+
+            # No crash; four crash points; then the timeouts of POST and GET.
+            assert seen == [None, None, "POST", None, "GET", "POST", "GET"]
+            assert powercut.in_flight is None
+        """
+    )
+    project.runpytest().assert_outcomes(passed=1)
+
+
 def test_same_idempotency_key_finds_a_retry_with_a_new_key(project):
     project.makepyfile(
         test_keys="""
