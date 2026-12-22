@@ -260,8 +260,14 @@ def _watch_connection(
         before_effect(effect)
         original_commit()
         wrote = False
+        # Django runs on_commit callbacks after commit() returns.
+        callbacks = len(connection.run_on_commit)
+        label = f"after {effect}"
+        if callbacks:
+            plural = "s" if callbacks > 1 else ""
+            label += f" ({callbacks} on_commit callback{plural} not run)"
         try:
-            on_step(f"after {effect}")
+            on_step(label)
         except BaseException:
             # atomic() runs on_commit callbacks while unwinding from the
             # crash; on a real crash they never run.
