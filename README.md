@@ -11,6 +11,8 @@ A payout, a checkout or a signup takes several steps: save a row, call a provide
 
 powercut is a pytest plugin. It finds every step your code takes, crashes at each one in turn, runs your recovery, and checks the rules you give it. It also makes each HTTP call time out after reaching the provider, the failure your code's own error handling has to survive.
 
+**Works with** pytest, the Django ORM, `requests` and `httpx`, on Python 3.11+. FastAPI, SQLAlchemy and async code are not supported yet; if that is your stack, [open an issue](https://github.com/byabasaija/pytest-powercut/issues) so it is clear where to start.
+
 > **Status:** alpha. The API may change before 1.0.
 
 ## Example
