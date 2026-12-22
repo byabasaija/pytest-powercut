@@ -9,6 +9,7 @@ from pytest_powercut._http import BeforeEffect, OnStep
 
 try:
     from django.conf import settings
+    from django.core.management import call_command
     from django.db import DEFAULT_DB_ALIAS, connections, transaction
 except ImportError:
     settings = None
@@ -197,6 +198,14 @@ def empty(tables: dict[str, set[str]]) -> None:
             for table in sorted(names):
                 name = ".".join(quote(part) for part in table.split("."))
                 cursor.execute(f"DELETE FROM {name}")
+
+
+def flush(databases: Sequence[str]) -> None:
+    """Empty the databases as Django's transactional tests do: ID sequences
+    are reset, and post_migrate handlers recreate rows such as content types
+    and permissions."""
+    for alias in databases:
+        call_command("flush", database=alias, interactive=False, verbosity=0)
 
 
 @contextmanager

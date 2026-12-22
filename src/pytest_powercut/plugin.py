@@ -71,6 +71,7 @@ class Powercut:
         invariants: Sequence[Action] = (),
         effects: Sequence[str] = (),
         timeouts: bool = True,
+        reset: Action | None = None,
     ) -> None:
         """Crash the scenario at every step and check the invariants each time.
 
@@ -80,6 +81,11 @@ class Powercut:
         the crash, recover() runs, then every invariant. The first run has no
         crash: it finds the steps and checks the invariants hold without one.
         A scenario without steps fails, since there is nothing to crash.
+
+        `reset` replaces the emptying of written tables and is called before
+        every run, the first included: for example, for writes powercut does
+        not see, or a database role that cannot see every row. Pass
+        `powercut.flush` to empty every table, as Django's flush does.
 
         `effects` names other functions with side effects, such as
         "app.tasks.notify.delay", by dotted path where the code looks them
@@ -116,6 +122,7 @@ class Powercut:
             targets,
             self.sent,
             self.calls,
+            reset,
         )
         checked: set[str] = set()
         sent_token = current_sent.set(self.sent)
@@ -165,6 +172,10 @@ class Powercut:
                 steps, http_calls, runs.failures, never_sent, self.list_steps
             )
             pytest.fail(report, pytrace=False)
+
+    def flush(self) -> None:
+        """Empty every table of the databases the test may use, for reset=."""
+        _django_orm.flush(self.databases)
 
     def _points(
         self, steps: Sequence[Step], http_calls: Sequence[Step], runs: "_Runs"
@@ -218,8 +229,10 @@ class _Runs:
         targets: Sequence[_effects.Target],
         sent: list[SentRequest],
         calls: list[EffectCall],
+        reset: Action | None,
     ) -> None:
         self.databases = databases
+        self.reset = reset
         self.setup = setup
         self.scenario = scenario
         self.recover = recover
@@ -283,7 +296,10 @@ class _Runs:
 
         self.sent.clear()
         self.calls.clear()
-        _django_orm.empty(self.tables)
+        if self.reset:
+            self.reset()
+        else:
+            _django_orm.empty(self.tables)
         if self.setup:
             self.setup()
 
