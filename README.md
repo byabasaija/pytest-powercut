@@ -98,7 +98,9 @@ Requires Python 3.11+ and pytest 8+. powercut has no other dependencies; it hook
 - **Use [pytest-django](https://pytest-django.readthedocs.io/)** and mark each test `@pytest.mark.django_db(transaction=True)`. powercut needs real commits, and fails the test with a message if the test runs inside a transaction.
 - **Create test data in `setup`.** Before each run, powercut deletes the rows of the tables that earlier runs wrote. Rows created before `run()` in those tables are seen by the first run only. Rows in other tables, such as content types, are kept.
 - **Do not rely on IDs.** ID sequences are not reset between runs.
-- **Database rights:** the test's database user needs `DELETE` on the tables the tests write. `reset=powercut.flush` empties every table instead, and needs `TRUNCATE`, and on PostgreSQL ownership of the ID sequences. Under row-level security, pass your own `reset`. See [Usage](#usage).
+- **Database rights:** the test's database user needs `DELETE` on the tables the tests write.
+- **Tables with triggers:** on PostgreSQL, a table's own triggers are off while powercut empties it, as they are for `flush`, so a trigger that keeps a ledger append-only does not refuse the reset. Turning them off needs ownership of the table, which the user that ran the migrations has. MySQL and SQLite cannot turn triggers off: if one refuses the reset, the test fails and asks for `reset`.
+- **Other resets:** `reset=powercut.flush` empties every table instead, and needs `TRUNCATE`, and on PostgreSQL ownership of the ID sequences. Under row-level security, pass your own `reset`. See [Usage](#usage).
 
 ## Usage
 

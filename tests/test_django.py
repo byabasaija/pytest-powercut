@@ -1,9 +1,11 @@
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 EXAMPLE = Path(__file__).parent.parent / "example"
+DB_ENGINE = os.environ.get("DB_ENGINE", "django.db.backends.sqlite3")
 
 
 @pytest.fixture
@@ -611,6 +613,93 @@ def test_refuses_writes_after_the_crash(example):
             "  payout_marks_loan_disbursed: assert False*",
         ],
         consecutive=True,
+    )
+
+
+@pytest.mark.skipif(not DB_ENGINE.endswith("postgresql"), reason="PostgreSQL only")
+def test_reset_turns_off_triggers_that_refuse_deletes(example):
+    example.makepyfile(
+        test_ledger="""
+        import pytest
+        from django.db import DatabaseError, connection
+
+        from loans.models import Loan, Payout
+
+
+        @pytest.fixture
+        def append_only():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "CREATE FUNCTION refuse_change() RETURNS trigger AS $$ BEGIN "
+                    "RAISE EXCEPTION 'payouts are immutable'; END $$ LANGUAGE plpgsql"
+                )
+                cursor.execute(
+                    "CREATE TRIGGER append_only BEFORE UPDATE OR DELETE "
+                    "ON loans_payout FOR EACH ROW EXECUTE FUNCTION refuse_change()"
+                )
+            yield
+            with connection.cursor() as cursor:
+                cursor.execute("DROP TRIGGER append_only ON loans_payout")
+                cursor.execute("DROP FUNCTION refuse_change()")
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_ledger(powercut, append_only):
+            def scenario():
+                assert not Payout.objects.exists()
+                loan = Loan.objects.create(phone="+256700000001", amount=100)
+                Payout.objects.create(loan=loan, reference="p-1", amount=100)
+
+            powercut.run(scenario=scenario)
+
+            assert len(powercut.steps) == 2
+            with pytest.raises(DatabaseError, match="immutable"):
+                Payout.objects.all().delete()
+        """
+    )
+    example.runpytest_subprocess("test_ledger.py").assert_outcomes(passed=1)
+
+
+@pytest.mark.skipif(not DB_ENGINE.endswith("sqlite3"), reason="SQLite only")
+def test_reset_that_fails_points_to_the_reset_argument(example):
+    example.makepyfile(
+        test_ledger="""
+        import pytest
+        from django.db import connection
+
+        from loans.models import Loan, Payout
+
+
+        @pytest.fixture
+        def append_only():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "CREATE TRIGGER append_only BEFORE DELETE ON loans_payout "
+                    "BEGIN SELECT RAISE(ABORT, 'payouts are immutable'); END"
+                )
+            yield
+            with connection.cursor() as cursor:
+                cursor.execute("DROP TRIGGER append_only")
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_ledger(powercut, append_only):
+            def scenario():
+                loan = Loan.objects.create(phone="+256700000001", amount=100)
+                Payout.objects.create(loan=loan, reference="p-1", amount=100)
+
+            powercut.run(scenario=scenario)
+        """
+    )
+    result = example.runpytest_subprocess("test_ledger.py")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*powercut could not empty the tables earlier runs wrote: "
+            "payouts are immutable. Pass reset= to powercut.run, with your own "
+            "reset or powercut.flush*"
+        ]
     )
 
 

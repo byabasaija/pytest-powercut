@@ -10,7 +10,7 @@ from pytest_powercut._http import BeforeEffect, OnStep
 try:
     from django.conf import settings
     from django.core.management import call_command
-    from django.db import DEFAULT_DB_ALIAS, connections, transaction
+    from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections, transaction
 except ImportError:
     settings = None
 
@@ -188,16 +188,58 @@ def empty(tables: dict[str, set[str]]) -> None:
             continue
         connection = connections[alias]
         quote = connection.ops.quote_name
-        # Foreign keys are checked at commit or not at all, so the order of
-        # the deletes does not matter.
-        with (
-            connection.constraint_checks_disabled(),
-            transaction.atomic(using=alias),
-            connection.cursor() as cursor,
-        ):
-            for table in sorted(names):
-                name = ".".join(quote(part) for part in table.split("."))
-                cursor.execute(f"DELETE FROM {name}")
+        quoted = [
+            ".".join(quote(part) for part in table.split("."))
+            for table in sorted(names)
+        ]
+        try:
+            # Foreign keys are checked at commit or not at all, so the order
+            # of the deletes does not matter.
+            with (
+                connection.constraint_checks_disabled(),
+                transaction.atomic(using=alias),
+                connection.cursor() as cursor,
+            ):
+                _delete_rows(connection.vendor, cursor, quoted)
+        except DatabaseError as error:
+            suffix = "" if alias == DEFAULT_DB_ALIAS else f" on {alias}"
+            message = str(error).splitlines()[0] if str(error) else repr(error)
+            pytest.fail(
+                f"powercut could not empty the tables earlier runs wrote{suffix}: "
+                f"{message}. Pass reset= to powercut.run, with your own reset or "
+                "powercut.flush",
+                pytrace=False,
+            )
+
+
+def _delete_rows(vendor: str, cursor: Any, quoted: Sequence[str]) -> None:
+    """Delete every row of the quoted tables.
+
+    On PostgreSQL, the tables' own triggers are off meanwhile, as they are
+    for flush's TRUNCATE: a trigger that keeps a ledger append-only would
+    refuse the delete. Turning them off needs ownership of the table.
+    """
+    triggered = _with_triggers(cursor, quoted) if vendor == "postgresql" else []
+    for name in triggered:
+        cursor.execute(f"ALTER TABLE {name} DISABLE TRIGGER USER")
+    for name in quoted:
+        cursor.execute(f"DELETE FROM {name}")
+    if triggered:
+        # PostgreSQL alters no table with foreign keys still to check.
+        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    for name in triggered:
+        cursor.execute(f"ALTER TABLE {name} ENABLE TRIGGER USER")
+
+
+def _with_triggers(cursor: Any, quoted: Sequence[str]) -> list[str]:
+    """Return the tables among quoted that have triggers of their own."""
+    cursor.execute(
+        "SELECT name FROM unnest(%s::text[]) AS name WHERE EXISTS ("
+        "SELECT FROM pg_trigger WHERE tgrelid = name::regclass AND NOT tgisinternal)",
+        [list(quoted)],
+    )
+    found = {row[0] for row in cursor.fetchall()}
+    return [name for name in quoted if name in found]
 
 
 def flush(databases: Sequence[str]) -> None:
