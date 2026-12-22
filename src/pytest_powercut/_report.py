@@ -1,4 +1,5 @@
 import os
+import shlex
 import sysconfig
 import traceback
 from collections.abc import Mapping, Sequence
@@ -68,9 +69,11 @@ def format_report(
     failures: Mapping[Point | None, Sequence[str]],
     never_sent: Sequence[str] = (),
     list_steps: bool = False,
+    test_id: str | None = None,
 ) -> str:
     """Describe failures, keyed by point or None for the run without a crash,
-    and calls that invariants check but no run sent. With list_steps, end
+    and calls that invariants check but no run sent. With test_id, end with
+    the command that runs only the first failing point; with list_steps,
     with every step and HTTP call, the failing ones marked."""
     crashes = sorted(p.index for p in failures if p and p.kind == "crash")
     timeouts = sorted(p.index for p in failures if p and p.kind == "timeout")
@@ -105,6 +108,18 @@ def format_report(
             "timed out after reaching the provider"
         )
         lines += _section(title, call, failures[Point("timeout", index, call.label)])
+
+    if test_id and (crashes or timeouts):
+        kind, option, index = (
+            ("crash point", "--powercut-step", crashes[0])
+            if crashes
+            else ("timeout", "--powercut-timeout", timeouts[0])
+        )
+        lines += [
+            "",
+            f"run only {kind} {index + 1}: "
+            f"pytest {shlex.quote(test_id)} {option} {index + 1} --pdb",
+        ]
 
     if list_steps:
         lines += _listing("steps", steps, "crash", failures)
