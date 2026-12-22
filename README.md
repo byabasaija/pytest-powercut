@@ -83,6 +83,8 @@ timeout 1/1: POST https://provider.example/payouts timed out after reaching the 
 
 Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point and timeout. Both versions are in [`example/`](https://github.com/byabasaija/pytest-powercut/tree/main/example).
 
+When a test fails, run it with `-v` to list every step, the failing ones marked, and with `--powercut-step N --pdb` to stop inside one crash point. See [Debugging a crash point](#debugging-a-crash-point).
+
 ## Installation
 
 ```sh
@@ -90,6 +92,13 @@ pip install pytest-powercut
 ```
 
 Requires Python 3.11+ and pytest 8+. powercut has no other dependencies; it hooks into Django 5.2+, `requests` and `httpx` when they are installed.
+
+## Django setup
+
+- **Use [pytest-django](https://pytest-django.readthedocs.io/)** and mark each test `@pytest.mark.django_db(transaction=True)`. powercut needs real commits, and fails the test with a message if the test runs inside a transaction.
+- **Create test data in `setup`.** Before each run, powercut deletes the rows of the tables that earlier runs wrote. Rows created before `run()` in those tables are seen by the first run only. Rows in other tables, such as content types, are kept.
+- **Do not rely on IDs.** ID sequences are not reset between runs.
+- **Database rights:** the test's database user needs `DELETE` on the tables the tests write. `reset=powercut.flush` empties every table instead, and needs `TRUNCATE`, and on PostgreSQL ownership of the ID sequences. Under row-level security, pass your own `reset`. See [Usage](#usage).
 
 ## Usage
 
