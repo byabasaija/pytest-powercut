@@ -471,6 +471,7 @@ def test_crash_after_a_commit_skips_on_commit_callbacks(example):
                 with transaction.atomic():
                     Loan.objects.create(id=1, phone="+256700000001", amount=100)
                     transaction.on_commit(lambda: notified.append("loan-1"))
+                    transaction.on_commit(lambda: notified.append("sms-1"))
 
             powercut.run(
                 setup=notified.clear,
@@ -478,8 +479,11 @@ def test_crash_after_a_commit_skips_on_commit_callbacks(example):
                 invariants=[lambda: counts.append(len(notified))],
             )
 
-            assert powercut.steps == ["after INSERT INTO loans_loan", "after COMMIT"]
-            assert counts == [1, 0, 0]
+            assert powercut.steps == [
+                "after INSERT INTO loans_loan",
+                "after COMMIT (2 on_commit callbacks not run)",
+            ]
+            assert counts == [2, 0, 0]
         """
     )
     example.runpytest_subprocess("test_on_commit.py").assert_outcomes(passed=1)
