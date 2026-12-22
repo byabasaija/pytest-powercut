@@ -1,7 +1,7 @@
 import re
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -18,7 +18,7 @@ except ImportError:
 # "INSERT IGNORE INTO", which Django emits for bulk_create(ignore_conflicts=True).
 WRITE = re.compile(
     r"(?:(INSERT)\s+(?:OR\s+\w+\s+|IGNORE\s+)?INTO|(REPLACE)\s+INTO|(MERGE)\s+INTO"
-    r"|(UPDATE)|(DELETE)\s+FROM)\s+[\"`]?([\w.]+)",
+    r"|(UPDATE)|(DELETE)\s+FROM)\s+((?:[\"`]?\w+[\"`]?\.)?[\"`]?\w+)",
     re.I,
 )
 STATEMENTS = ("INSERT INTO", "REPLACE INTO", "MERGE INTO", "UPDATE", "DELETE FROM")
@@ -26,19 +26,30 @@ COMMENTS = re.compile(r"(?:\s+|/\*.*?\*/|--[^\n]*)*", re.S)
 CTE_BODY = re.compile(r"\bAS\s+(?:NOT\s+)?(?:MATERIALIZED\s+)?\(", re.I)
 
 
-def write_effect(sql: str) -> str | None:
-    """Describe a write as, for example, "INSERT INTO table", or return None."""
+class Write(NamedTuple):
+    statement: str
+    # Unquoted, with its schema if the SQL names one: "billing.loans_loan".
+    table: str
+
+    def __str__(self) -> str:
+        return f"{self.statement} {self.table}"
+
+
+def writes(sql: str) -> list[Write]:
+    """Return the writes in sql, such as INSERT INTO table: one, or several
+    for a statement whose common table expressions write."""
+    found: list[Write] = []
     for statement in _statements(sql):
         match = WRITE.match(statement)
         if match:
             *statements, table = match.groups()
             name = next(
                 name
-                for name, found in zip(STATEMENTS, statements, strict=True)
-                if found
+                for name, matched in zip(STATEMENTS, statements, strict=True)
+                if matched
             )
-            return f"{name} {table}"
-    return None
+            found.append(Write(name, re.sub(r"[\"`]", "", table)))
+    return found
 
 
 def _statements(sql: str) -> Iterator[str]:
@@ -178,10 +189,10 @@ def _watch_connection(
         execute: Any, sql: str, params: Any, many: bool, context: Any
     ) -> Any:
         nonlocal wrote
-        effect = write_effect(sql)
-        if effect is None:
+        found = writes(sql)
+        if not found:
             return execute(sql, params, many, context)
-        effect += suffix
+        effect = f"{found[0]}{suffix}"
         before_effect(effect)
         result = execute(sql, params, many, context)
         if not connection.get_autocommit():

@@ -1,6 +1,6 @@
 import pytest
 
-from pytest_powercut._django_orm import write_effect
+from pytest_powercut._django_orm import writes
 
 
 @pytest.mark.parametrize(
@@ -50,6 +50,10 @@ from pytest_powercut._django_orm import write_effect
             'DELETE FROM "loans_payout"',
             "DELETE FROM loans_payout",
         ),
+        (
+            'UPDATE "billing"."loans_loan" SET "balance" = %s',
+            "UPDATE billing.loans_loan",
+        ),
         ('WITH a AS (SELECT 1) SELECT * FROM "loans_loan"', None),
         ('SELECT "id" FROM "loans_loan" FOR UPDATE', None),
         ('SELECT "id" FROM "loans_loan"', None),
@@ -57,5 +61,14 @@ from pytest_powercut._django_orm import write_effect
         ('ROLLBACK TO SAVEPOINT "s1_x1"', None),
     ],
 )
-def test_write_effect(sql, effect):
-    assert write_effect(sql) == effect
+def test_first_write(sql, effect):
+    found = writes(sql)
+    assert (str(found[0]) if found else None) == effect
+
+
+def test_every_write_of_a_statement():
+    sql = (
+        'WITH gone AS (DELETE FROM "loans_payout" RETURNING "id") '
+        'UPDATE "loans_loan" SET "paid" = false'
+    )
+    assert [write.table for write in writes(sql)] == ["loans_payout", "loans_loan"]
