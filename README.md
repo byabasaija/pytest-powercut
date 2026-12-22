@@ -97,16 +97,24 @@ The `powercut` fixture has one method:
 
 ```python
 powercut.run(
-    scenario, *, setup=None, recover=None, invariants=(), effects=(), timeouts=True
+    scenario,
+    *,
+    setup=None,
+    recover=None,
+    invariants=(),
+    effects=(),
+    timeouts=True,
+    reset=None,
 )
 ```
 
 - **`scenario`**: the operation under test, as a function with no arguments.
-- **`setup`**: builds the starting state. It runs before every run, after the database is emptied.
+- **`setup`**: builds the starting state. It runs before every run, after the tables that earlier runs wrote are emptied. Create test data here, not before `run()`.
 - **`recover`**: what your system runs after a restart, such as a reconciliation job.
 - **`invariants`**: functions that `assert` a rule that must hold however the scenario ended, rather than an expected result. For example: every executed payment has a record; nothing is executed twice; nothing is left pending.
 - **`effects`**: dotted paths of other functions with side effects, such as a task queue or an SMS client, to crash before and after each call. See [Other side effects](#other-side-effects).
 - **`timeouts`**: whether to add a timeout run at each HTTP call. See [Timeouts](#timeouts).
+- **`reset`**: a function that replaces emptying the written tables, called before every run, the first included. Use it for writes powercut does not see, such as from database triggers or another connection, or for a database role that cannot see every row, such as under row-level security. `reset=powercut.flush` empties every table, as Django's `flush` does: it needs `TRUNCATE` rights and is slower.
 
 It has three attributes to read:
 
@@ -206,7 +214,7 @@ Pass `timeouts=False` to leave them out, for example when the code under test ma
 ## Writing a test
 
 - **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step. A scenario without steps fails, as it would prove nothing.
-- **Reset all state in `setup()`.** powercut empties the Django databases a test uses; everything else is yours to reset, such as caches, cached tokens and the fake's records of calls. Without Django, nothing is reset between runs.
+- **Reset all state in `setup()`.** powercut empties the tables that earlier runs wrote; everything else is yours to reset, such as caches, cached tokens and the fake's records of calls. Without Django, nothing is reset between runs.
 - **Let time pass in `recover()`.** Recovery jobs often skip work that is only minutes old. Move the clock forward, for example by patching `django.utils.timezone.now`, so they act as they would after a restart.
 - **Call background work directly.** Threads are not supported: call a thread's target from the scenario.
 - **Check that your invariants can fail.** Pair each "nothing lost" rule with one that rules out a false success, such as "a payout marked succeeded was executed by the provider", and run the test once without your fix to see it fail.
@@ -228,7 +236,7 @@ The run without a crash still runs first, to find the steps. In crash point 2, a
 ## How it works
 
 1. The scenario runs once to discover its steps: after each database write, after each commit of a transaction that wrote, and before and after each HTTP request and each call to a function in `effects`. Writes and commits on a database other than `default` are labelled `on <alias>`.
-2. For each step, the database is emptied, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back, and `on_commit` callbacks of a transaction committed at the crash do not run.
+2. For each step, the rows of the tables that earlier runs wrote are deleted, `setup()` runs, and the scenario runs until that step, where powercut raises an exception derived from `BaseException`, so `except Exception` cannot catch it. Open transactions roll back, and `on_commit` callbacks of a transaction committed at the crash do not run.
 3. Until the scenario has unwound, further writes, commits, HTTP calls and effects are refused, since no code runs after a real crash. Refused attempts are reported under a failing crash point, or as a `PowercutWarning`; to fail the test on them instead, run pytest with `-W error::pytest_powercut.PowercutWarning`.
 4. Then each HTTP call gets a timeout run: the request reaches the provider, the code gets a read timeout instead of the response, and the scenario goes on.
 5. After each crash or timeout, `recover()` runs, then every invariant. Failures are reported per crash point, with the line of your code that performed the step. An error in `recover()` is reported the same way, with the line that raised it. So is an error other than a failed assertion in an invariant, except in the run without a crash, where it is raised as usual, since it most likely means a bug in the test.
@@ -240,7 +248,7 @@ The run without a crash still runs first, to find the steps. In crash point 2, a
 - One crash or timeout per run: recovery itself is not crashed, and its calls do not time out.
 - Threads and concurrent requests are not supported.
 - Scenarios must take the same steps on every run. Crash points a run does not reach are reported.
-- Each run starts from an empty database, so create test data in `setup`, not in fixtures. Emptying it also removes rows created by data migrations, such as seeded reference data: create those in `setup` too. Content types and permissions are recreated.
+- Before each run, powercut deletes the rows of the tables that earlier runs wrote, setup and recovery included. Rows in tables no run writes are kept, such as content types and permissions, and IDs are not reset, so do not assume an ID such as 1. Create test data in `setup`: rows created before `run()` in a table a run writes, by a fixture or a data migration, are seen by the first run only. Writes powercut does not see are not deleted: pass `reset`.
 - Each crash point is a full run with real commits. Keep scenarios short, or mark powercut tests and deselect them locally with `-m "not <marker>"`.
 - A fake provider is your model of the real one. If the model is wrong, so are the results.
 

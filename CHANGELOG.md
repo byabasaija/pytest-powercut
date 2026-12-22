@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+Tests that passed with 0.4.0 may fail: IDs are no longer reset between runs, and rows created before `powercut.run` are no longer removed. Pass `reset=powercut.flush` to empty every table as before.
+
+### Added
+
+- `reset=` on `powercut.run`: a function called before every run in place of emptying the written tables, for writes powercut does not see or a database role that cannot see every row. `powercut.flush` empties every table of the databases the test may use, as Django's `flush` does.
+
+### Changed
+
+- Before each run, only the tables that earlier runs wrote are emptied, with `DELETE`, instead of flushing every table. Runs are faster in projects with many models, and need no `TRUNCATE` rights or sequence ownership, so the tests can run as a restricted database role. Rows in tables no run writes, such as content types and permissions, are kept, and ID sequences are not reset. A row created before `run()` in a table that a run writes, by a fixture or a data migration, is seen by the first run only: create test data in `setup`.
+
 ## [0.4.0] - 2026-12-22
 
 Tests that passed with 0.3.0 may fail: timeout runs are on by default, so code that retries blindly after a timeout, or marks a payment failed that the provider executed, now fails its invariants. Pass `timeouts=False` to `powercut.run` to leave them out.
