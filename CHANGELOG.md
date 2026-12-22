@@ -8,6 +8,7 @@ Tests that passed with 0.4.0 may fail: IDs are no longer reset between runs, and
 
 ### Added
 
+- A failing report ends with the command that runs only its first failing crash point or timeout, such as `pytest tests/test_pay.py::test_charge --powercut-step 2 --pdb`.
 - `powercut.in_flight`: the request or call whose response or result the current run lost at its crash or timeout, or `None`. `at_most_once(..., allow_in_flight=True)` lets that operation be done twice, the best guarantee without idempotency keys; any other repeat still fails.
 - `reset=` on `powercut.run`: a function called before every run in place of emptying the written tables, for writes powercut does not see or a database role that cannot see every row. `powercut.flush` empties every table of the databases the test may use, as Django's `flush` does.
 

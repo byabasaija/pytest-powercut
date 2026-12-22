@@ -234,7 +234,7 @@ Pass `timeouts=False` to leave them out, for example when the code under test ma
 
 ## Debugging a crash point
 
-Run pytest with `-v` to end each report with every step and timeout, the failing ones marked. To debug one crash point, run only it:
+A failing report ends with the command that runs only its first failing crash point or timeout. Run pytest with `-v` to also list every step and timeout, the failing ones marked. To debug one crash point, run only it:
 
 ```sh
 pytest tests/test_disburse.py --powercut-step 2 --pdb

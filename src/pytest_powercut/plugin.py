@@ -48,8 +48,11 @@ class Powercut:
         only_step: int | None = None,
         only_timeout: int | None = None,
         list_steps: bool = False,
+        test_id: str | None = None,
     ) -> None:
         self.databases = databases
+        # The pytest node ID of the test, for the command that reruns a point.
+        self.test_id = test_id
         # From --powercut-step and --powercut-timeout: the number of the one
         # crash point or timeout to run.
         self.only_step = only_step
@@ -177,8 +180,14 @@ class Powercut:
             if self.only_step is None and self.only_timeout is None
         ]
         if runs.failures or never_sent:
+            single = self.only_step is not None or self.only_timeout is not None
             report = format_report(
-                steps, http_calls, runs.failures, never_sent, self.list_steps
+                steps,
+                http_calls,
+                runs.failures,
+                never_sent,
+                self.list_steps,
+                None if single else self.test_id,
             )
             pytest.fail(report, pytrace=False)
 
@@ -448,4 +457,5 @@ def powercut(request: pytest.FixtureRequest) -> Powercut:
         only_step=request.config.getoption("powercut_step"),
         only_timeout=request.config.getoption("powercut_timeout"),
         list_steps=request.config.getoption("verbose") > 0,
+        test_id=request.node.nodeid,
     )
