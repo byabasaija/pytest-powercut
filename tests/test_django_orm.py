@@ -54,6 +54,8 @@ from pytest_powercut._django_orm import writes
             'UPDATE "billing"."loans_loan" SET "balance" = %s',
             "UPDATE billing.loans_loan",
         ),
+        ('INSERT INTO "audit-log" ("id") VALUES (%s)', "INSERT INTO audit-log"),
+        ("DELETE FROM `audit log` WHERE `id` = %s", "DELETE FROM audit log"),
         ('WITH a AS (SELECT 1) SELECT * FROM "loans_loan"', None),
         ('SELECT "id" FROM "loans_loan" FOR UPDATE', None),
         ('SELECT "id" FROM "loans_loan"', None),
@@ -72,3 +74,15 @@ def test_every_write_of_a_statement():
         'UPDATE "loans_loan" SET "paid" = false'
     )
     assert [write.table for write in writes(sql)] == ["loans_payout", "loans_loan"]
+
+
+@pytest.mark.parametrize(
+    ("sql", "name"),
+    [
+        ('UPDATE "billing"."loans_loan" SET x = 1', '"billing"."loans_loan"'),
+        ("UPDATE `audit log` SET x = 1", "`audit log`"),
+        ("UPDATE Orders SET x = 1", "Orders"),
+    ],
+)
+def test_writes_keep_the_table_name_as_written(sql, name):
+    assert writes(sql)[0].name == name

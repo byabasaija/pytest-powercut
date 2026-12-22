@@ -350,6 +350,43 @@ def test_reset_covers_tables_written_by_earlier_runs_of_the_test(example):
     example.runpytest_subprocess("test_two_runs.py").assert_outcomes(passed=1)
 
 
+def test_reset_empties_tables_whose_names_need_quotes(example):
+    example.makepyfile(
+        test_quoted="""
+        import pytest
+        from django.db import connection
+
+        from loans.models import Loan
+
+        TABLE = connection.ops.quote_name("audit-log")
+
+
+        @pytest.fixture
+        def audit_log():
+            with connection.cursor() as cursor:
+                cursor.execute(f"CREATE TABLE {TABLE} (id integer)")
+            yield
+            with connection.cursor() as cursor:
+                cursor.execute(f"DROP TABLE {TABLE}")
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_quoted(powercut, audit_log):
+            def scenario():
+                with connection.cursor() as cursor:
+                    cursor.execute(f"SELECT count(*) FROM {TABLE}")
+                    assert cursor.fetchone()[0] == 0
+                    cursor.execute(f"INSERT INTO {TABLE} (id) VALUES (1)")
+                Loan.objects.create(phone="+256700000001", amount=100)
+
+            powercut.run(scenario=scenario)
+
+            assert powercut.steps[0] == "after INSERT INTO audit-log"
+        """
+    )
+    example.runpytest_subprocess("test_quoted.py").assert_outcomes(passed=1)
+
+
 def test_reset_keeps_rows_of_tables_no_run_writes(example):
     example.makepyfile(
         test_kept="""
