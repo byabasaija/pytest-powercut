@@ -44,7 +44,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
     )
 ```
 
-- **`setup`** builds the starting state before every run. Create test data here, not in fixtures: the database is emptied before each run.
+- **`setup`** builds the starting state before every run. Create test data here, not in fixtures: before each run, the tables that earlier runs wrote are emptied. IDs are not reset, so do not assume an ID such as 1.
 - **`scenario`** is the operation under test, with no arguments.
 - **`recover`** is what the system runs after a restart: a reconciliation job, a scheduler task, a retry worker. Without one, most crash points fail, which may be the finding.
 - **`invariants`** are rules that hold however the scenario ended. Use the three helpers for the classic rules, and write plain functions that `assert` for rules specific to the system. `powercut.sent` lists the HTTP requests that reached a provider in the current run.
@@ -55,6 +55,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 - Mark Django tests `@pytest.mark.django_db(transaction=True)`, so commits are real.
 - Fake providers at the HTTP level with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A mocked client or a patched `requests.post` makes no HTTP call, so powercut sees no step and the test fails with "found no steps".
 - Reset all state in `setup`: caches, cached tokens, the fake's records.
+- If the tests run as a database role that cannot see every row, such as under row-level security, or writes go through triggers or another connection, pass `reset=` with a function that empties the tables, or `reset=powercut.flush`.
 - If recovery only handles work that is minutes old, move the clock forward in `recover`, for example by patching `django.utils.timezone.now`.
 - Call a thread's target directly from the scenario.
 - `at_most_once` is for providers that execute every request. If the provider deduplicates by idempotency key, check `same_idempotency_key(call, header="Idempotency-Key", per=...)` instead: every request has a key, every retry of an operation reuses it, and no two operations share one.
