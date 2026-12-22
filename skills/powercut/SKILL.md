@@ -54,6 +54,7 @@ def test_disbursement_survives_crashes(client, provider, powercut):
 
 - Mark Django tests `@pytest.mark.django_db(transaction=True)`, so commits are real.
 - Fake providers at the HTTP level with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A mocked client or a patched `requests.post` makes no HTTP call, so powercut sees no step and the test fails with "found no steps".
+- If you replace a function that talks to a provider, with `monkeypatch.setattr` or `mock.patch`, name it in `effects`, as for a client built on `urllib` or a vendor SDK. Otherwise its calls are neither crashed nor checked, and the test passes on code that sends twice or loses a message.
 - Reset all state in `setup`: caches, cached tokens, the fake's records.
 - If the tests run as a database role that cannot see every row, such as under row-level security, or writes go through triggers or another connection, pass `reset=` with a function that empties the tables, or `reset=powercut.flush`.
 - If recovery only handles work that is minutes old, move the clock forward in `recover`, for example by patching `django.utils.timezone.now`.

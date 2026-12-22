@@ -175,7 +175,7 @@ Write your own invariants for rules specific to your system.
 
 ## Other side effects
 
-Database writes and HTTP calls are found on their own. Name other functions with side effects in `effects`, such as a task queue, an email sender or an SMS client that does not use `requests` or `httpx`:
+Database writes and HTTP calls are found on their own. Name other functions with side effects in `effects`, such as a task queue, an email sender or an SMS client that does not use `requests` or `httpx`. This includes a function you replace in the test to fake a provider:
 
 ```python
 from pytest_powercut.invariants import at_most_once
@@ -214,6 +214,7 @@ Pass `timeouts=False` to leave them out, for example when the code under test ma
 ## Writing a test
 
 - **Fake providers at the HTTP level**, with `responses`, `requests-mock`, `respx` or `httpx.MockTransport`. A `MagicMock` client or a patched `requests.post` makes no HTTP call, so powercut sees no step. A scenario without steps fails, as it would prove nothing.
+- **Name every function you replace in `effects`.** A client built on `urllib` or a vendor SDK cannot be faked at the HTTP level, so you replace one of your functions instead, with `monkeypatch.setattr` or `mock.patch`. powercut does not see calls to it unless it is named in `effects`: they are neither crashed nor checked, and the test passes on code that sends a message twice or loses it. Replace the function before `run()`, then name it, and powercut wraps your fake. To catch a client you forgot to fake, block real network access, for example with `pytest-socket`, allowing your database's host.
 - **Reset all state in `setup()`.** powercut empties the tables that earlier runs wrote; everything else is yours to reset, such as caches, cached tokens and the fake's records of calls. Without Django, nothing is reset between runs.
 - **Let time pass in `recover()`.** Recovery jobs often skip work that is only minutes old. Move the clock forward, for example by patching `django.utils.timezone.now`, so they act as they would after a restart.
 - **Call background work directly.** Threads are not supported: call a thread's target from the scenario.
