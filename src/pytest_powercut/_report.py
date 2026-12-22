@@ -1,5 +1,6 @@
 import os
 import shlex
+import subprocess
 import sysconfig
 import traceback
 from collections.abc import Mapping, Sequence
@@ -118,7 +119,7 @@ def format_report(
         lines += [
             "",
             f"run only {kind} {index + 1}: "
-            f"pytest {shlex.quote(test_id)} {option} {index + 1} --pdb",
+            f"pytest {shell_quote(test_id)} {option} {index + 1} --pdb",
         ]
 
     if list_steps:
@@ -126,6 +127,12 @@ def format_report(
         lines += _listing("timeouts", calls, "timeout", failures)
 
     return "\n".join(lines)
+
+
+def shell_quote(value: str, windows: bool = os.name == "nt") -> str:
+    """Quote value for a shell: on Windows, for cmd and PowerShell, which do
+    not read single quotes."""
+    return subprocess.list2cmdline([value]) if windows else shlex.quote(value)
 
 
 def _section(title: str, step: Step, messages: Sequence[str]) -> list[str]:
