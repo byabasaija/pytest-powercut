@@ -248,7 +248,8 @@ def test_single_timeout_options_are_checked(project):
     result.assert_outcomes(failed=2)
     result.stdout.fnmatch_lines(
         [
-            "*--powercut-timeout 2: the scenario has 1 HTTP call*",
+            "*--powercut-timeout 2: no powercut.run in this test has 2 HTTP calls; "
+            "the most is 1*",
             "*--powercut-timeout: this powercut.run has timeouts=False*",
         ]
     )

@@ -860,7 +860,37 @@ def test_single_crash_point_out_of_range(project):
     result = project.runpytest("--powercut-step", "3")
 
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*--powercut-step 3: the scenario has 2 steps*"])
+    result.stdout.fnmatch_lines(
+        ["*--powercut-step 3: no powercut.run in this test has 3 steps; the most is 2*"]
+    )
+
+
+def test_single_crash_point_runs_in_each_run_that_has_it(project):
+    project.makepyfile(
+        test_step="""
+        import requests
+
+        from conftest import URL
+
+
+        def test_charge(powercut, setup, charge, charges_are_recorded):
+            powercut.run(setup=setup, scenario=charge)
+
+            def check_then_charge():
+                requests.get(URL)
+                charge()
+
+            powercut.run(
+                setup=setup,
+                scenario=check_then_charge,
+                invariants=[charges_are_recorded],
+            )
+        """
+    )
+    result = project.runpytest("--powercut-step", "4")
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*AssertionError: charged 2, recorded 0"])
 
 
 def test_verbose_report_lists_every_step(project):

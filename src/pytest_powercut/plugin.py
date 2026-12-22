@@ -1,6 +1,6 @@
 import functools
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 
 import pytest
 
@@ -67,6 +67,10 @@ class Powercut:
         # The tables written so far in this test, by database alias, across
         # its powercut.run calls; each run starts with them empty.
         self.tables: dict[str, set[str]] = {}
+        # For --powercut-step and --powercut-timeout: whether a run() had
+        # the point, and the most steps or HTTP calls one had.
+        self.picked = False
+        self.most: int | None = None
 
     @property
     def in_flight(self) -> SentRequest | EffectCall | None:
@@ -213,25 +217,35 @@ class Powercut:
                 "use one of --powercut-step and --powercut-timeout", pytrace=False
             )
         if self.only_step is not None:
-            point = _pick(crashes, self.only_step, "--powercut-step", "step")
+            points, number = crashes, self.only_step
         elif self.only_timeout is not None:
-            point = _pick(
-                timeouts, self.only_timeout, "--powercut-timeout", "HTTP call"
-            )
+            points, number = timeouts, self.only_timeout
         else:
             return crashes + timeouts
+        # A test can call run() several times; only those with the point
+        # run it. check_picked() fails the test if none had it.
+        self.most = max(self.most or 0, len(points))
+        if not 1 <= number <= len(points):
+            return []
+        self.picked = True
         # Errors raise where they happen, so that --pdb stops there.
         runs.raise_errors = True
-        return [point]
+        return [points[number - 1]]
 
-
-def _pick(points: Sequence[Point], number: int, option: str, noun: str) -> Point:
-    if not 1 <= number <= len(points):
+    def check_picked(self) -> None:
+        """Fail if --powercut-step or --powercut-timeout named a point that
+        no run() of the test had."""
+        if self.picked or self.most is None:
+            return
+        step = self.only_step is not None
+        option = "--powercut-step" if step else "--powercut-timeout"
+        noun = "step" if step else "HTTP call"
+        number = self.only_step if step else self.only_timeout
         pytest.fail(
-            f"{option} {number}: the scenario has {_count(len(points), noun)}",
+            f"{option} {number}: no powercut.run in this test has "
+            f"{_count(number or 0, noun)}; the most is {self.most}",
             pytrace=False,
         )
-    return points[number - 1]
 
 
 def _count(number: int, noun: str) -> str:
@@ -451,6 +465,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="run only timeout N of each powercut.run, to debug it, "
         "as --powercut-step does",
     )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    # Runs only if the test passed: then a point named on the command line
+    # that no run() had would go unnoticed.
+    result = yield
+    fixture = getattr(item, "funcargs", {}).get("powercut")
+    if isinstance(fixture, Powercut):
+        fixture.check_picked()
+    return result
 
 
 @pytest.fixture
