@@ -242,7 +242,7 @@ A failing report ends with the command that runs only its first failing crash po
 pytest tests/test_disburse.py --powercut-step 2 --pdb
 ```
 
-The run without a crash still runs first, to find the steps. In crash point 2, a failed invariant or an error in an invariant or `recover()` then raises where it happens instead of going into the report, so `--pdb` stops there, and breakpoints in your code are reached once. To debug a timeout run, use `--powercut-timeout N` instead.
+The run without a crash still runs first, to find the steps. In crash point 2, a failed invariant or an error in an invariant or `recover()` then raises where it happens instead of going into the report, so `--pdb` stops there, and breakpoints in your code are reached once. To debug a timeout run, use `--powercut-timeout N` instead. In a test that calls `powercut.run` more than once, each call that has point N runs it, and the others run only without a crash; the test fails if none has it.
 
 ## For coding agents
 
