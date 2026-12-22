@@ -9,8 +9,7 @@ from pytest_powercut._http import BeforeEffect, OnStep
 
 try:
     from django.conf import settings
-    from django.core.management import call_command
-    from django.db import DEFAULT_DB_ALIAS, connections
+    from django.db import DEFAULT_DB_ALIAS, connections, transaction
 except ImportError:
     settings = None
 
@@ -143,12 +142,7 @@ def _marker_databases(
     return databases
 
 
-def reset(databases: Sequence[str]) -> None:
-    """Empty the databases as Django's transactional tests do.
-
-    ID sequences are reset, and post_migrate handlers recreate rows such as
-    content types and permissions.
-    """
+def require_real_commits(databases: Sequence[str]) -> None:
     for alias in databases:
         if connections[alias].in_atomic_block:
             pytest.fail(
@@ -156,7 +150,53 @@ def reset(databases: Sequence[str]) -> None:
                 "@pytest.mark.django_db(transaction=True)",
                 pytrace=False,
             )
-        call_command("flush", database=alias, interactive=False, verbosity=0)
+
+
+@contextmanager
+def track_tables(
+    databases: Sequence[str], tables: dict[str, set[str]]
+) -> Iterator[None]:
+    """Add each table a statement writes to tables[alias]."""
+    with ExitStack() as stack:
+        for alias in databases:
+            written = tables.setdefault(alias, set())
+
+            def execute_wrapper(
+                execute: Any,
+                sql: str,
+                params: Any,
+                many: bool,
+                context: Any,
+                written: set[str] = written,
+            ) -> Any:
+                written.update(write.table for write in writes(sql))
+                return execute(sql, params, many, context)
+
+            stack.enter_context(connections[alias].execute_wrapper(execute_wrapper))
+        yield
+
+
+def empty(tables: dict[str, set[str]]) -> None:
+    """Delete every row of the given tables, by database alias.
+
+    Faster than flush, and needs no TRUNCATE privilege. Other tables, such
+    as content types, keep their rows, and ID sequences are not reset.
+    """
+    for alias, names in tables.items():
+        if not names:
+            continue
+        connection = connections[alias]
+        quote = connection.ops.quote_name
+        # Foreign keys are checked at commit or not at all, so the order of
+        # the deletes does not matter.
+        with (
+            connection.constraint_checks_disabled(),
+            transaction.atomic(using=alias),
+            connection.cursor() as cursor,
+        ):
+            for table in sorted(names):
+                name = ".".join(quote(part) for part in table.split("."))
+                cursor.execute(f"DELETE FROM {name}")
 
 
 @contextmanager

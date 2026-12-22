@@ -292,27 +292,64 @@ def test_uses_the_default_database_with_a_database_fixture(example):
     example.runpytest_subprocess("test_fixture.py").assert_outcomes(passed=1)
 
 
-def test_each_run_starts_from_an_empty_database(example):
+def test_each_run_starts_without_the_rows_earlier_runs_wrote(example):
     example.makepyfile(
         test_reset="""
         import pytest
 
-        from loans.models import Loan
+        from loans.models import Loan, Payout
 
 
         @pytest.mark.django_db(transaction=True)
         def test_reset(powercut):
             def scenario():
-                assert list(Loan.objects.values_list("id", flat=True)) == [1]
-                Loan.objects.update(balance=100)
+                assert Loan.objects.count() == 1
+                assert not Payout.objects.exists()
+                loan = Loan.objects.get()
+                Payout.objects.create(loan=loan, reference="p-1", amount=100)
+                Loan.objects.update(disbursed=True)
+
+            def recover():
+                Payout.objects.get_or_create(
+                    loan=Loan.objects.get(), reference="p-2", amount=100
+                )
 
             powercut.run(
                 setup=lambda: Loan.objects.create(phone="+256700000001", amount=100),
                 scenario=scenario,
+                recover=recover,
             )
+
+            assert len(powercut.steps) == 2
         """
     )
     example.runpytest_subprocess("test_reset.py").assert_outcomes(passed=1)
+
+
+def test_reset_keeps_rows_of_tables_no_run_writes(example):
+    example.makepyfile(
+        test_kept="""
+        import pytest
+
+        from loans.models import Loan, Payout
+
+
+        @pytest.mark.django_db(transaction=True)
+        def test_kept(powercut):
+            loan = Loan.objects.create(phone="+256700000001", amount=100)
+
+            def scenario():
+                assert list(Loan.objects.all()) == [loan]
+                assert not Payout.objects.exists()
+                Payout.objects.create(loan=loan, reference="p-1", amount=100)
+                Payout.objects.update(status="succeeded")
+
+            powercut.run(scenario=scenario)
+
+            assert len(powercut.steps) == 2
+        """
+    )
+    example.runpytest_subprocess("test_kept.py").assert_outcomes(passed=1)
 
 
 def test_crash_rolls_back_an_open_transaction(example):

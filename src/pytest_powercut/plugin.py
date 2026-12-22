@@ -74,7 +74,9 @@ class Powercut:
     ) -> None:
         """Crash the scenario at every step and check the invariants each time.
 
-        Before each run the database is emptied and setup() is called. After
+        Before each run, the tables that earlier runs wrote are emptied and
+        setup() is called. Create test data in setup(), not before run():
+        later runs would not see rows created before it in those tables. After
         the crash, recover() runs, then every invariant. The first run has no
         crash: it finds the steps and checks the invariants hold without one.
         A scenario without steps fails, since there is nothing to crash.
@@ -119,15 +121,17 @@ class Powercut:
         sent_token = current_sent.set(self.sent)
         calls_token = current_calls.set(self.calls)
         checked_token = checked_calls.set(checked)
+        _django_orm.require_real_commits(self.databases)
         try:
-            steps, http_calls = runs.run_once()
-            self.steps = [step.label for step in steps]
-            if not steps:
-                runs.failures.setdefault(None, []).insert(0, NO_STEPS)
-            if not timeouts:
-                http_calls = []
-            for point in self._points(steps, http_calls, runs):
-                runs.run_once(point)
+            with _django_orm.track_tables(self.databases, runs.tables):
+                steps, http_calls = runs.run_once()
+                self.steps = [step.label for step in steps]
+                if not steps:
+                    runs.failures.setdefault(None, []).insert(0, NO_STEPS)
+                if not timeouts:
+                    http_calls = []
+                for point in self._points(steps, http_calls, runs):
+                    runs.run_once(point)
         finally:
             current_sent.reset(sent_token)
             current_calls.reset(calls_token)
@@ -230,6 +234,9 @@ class _Runs:
         # The calls sent in any run, recovery included.
         self.sent_calls: set[str] = set()
         self.after_crash: dict[Point, list[str]] = {}
+        # The tables written so far, by database alias; each run starts with
+        # them empty.
+        self.tables: dict[str, set[str]] = {}
 
     def run_once(self, point: Point | None = None) -> tuple[list[Step], list[Step]]:
         """Run once, crashing or timing out at point; return the steps and
@@ -276,7 +283,7 @@ class _Runs:
 
         self.sent.clear()
         self.calls.clear()
-        _django_orm.reset(self.databases)
+        _django_orm.empty(self.tables)
         if self.setup:
             self.setup()
 
