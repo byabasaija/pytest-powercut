@@ -15,6 +15,7 @@ Tests that passed with 0.4.0 may fail: IDs are no longer reset between runs, and
 ### Changed
 
 - Before each run, only the tables that earlier runs wrote are emptied, with `DELETE`, instead of flushing every table. Runs are faster in projects with many models, and need no `TRUNCATE` rights or sequence ownership, so the tests can run as a restricted database role. Rows in tables no run writes, such as content types and permissions, are kept, and ID sequences are not reset. A row created before `run()` in a table that a run writes, by a fixture or a data migration, is seen by the first run only: create test data in `setup`.
+- A commit with `on_commit` callbacks is labelled with their number, such as `after COMMIT (2 on_commit callbacks not run)`, so a report shows that the gap between a commit and its callbacks was tested. Tests that compare `powercut.steps` need the new label.
 - `key` is required in `at_most_once`. The default compared whole requests, or the `repr` of an effect's arguments, which can differ on every attempt, as with a signed body, a timestamp, a request ID or an object's address. Then no key repeated and the invariant could not fail.
 
 ## [0.4.0] - 2026-12-22
