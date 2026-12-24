@@ -1,7 +1,12 @@
 import os
 
 SECRET_KEY = "example-only"
-INSTALLED_APPS = ["django.contrib.contenttypes", "django.contrib.auth", "loans"]
+INSTALLED_APPS = [
+    "django.contrib.contenttypes",
+    "django.contrib.auth",
+    "loans",
+    "notify",
+]
 # SQLite unless DB_ENGINE is set; CI also runs the tests on PostgreSQL and MySQL.
 DATABASES = {
     "default": {
