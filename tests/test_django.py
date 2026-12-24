@@ -61,6 +61,47 @@ def test_example_fails_the_naive_disbursement_only(example):
     )
 
 
+def test_example_fails_the_naive_notifications(example):
+    result = example.runpytest_subprocess("test_notify.py", "-v")
+
+    result.assert_outcomes(passed=2, failed=3)
+    result.stdout.fnmatch_lines(
+        [
+            "*::test_naive_alert_survives_crashes FAILED*",
+            "*::test_alert_survives_crashes PASSED*",
+            "*::test_naive_digest_survives_crashes FAILED*",
+            "*::test_digest_survives_crashes PASSED*",
+            "*::test_digest_sends_each_message_once FAILED*",
+        ]
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "step 2/3: crash after COMMIT (1 on_commit callback not run)",
+            "  at notify?alerts.py:*, in fire_naive",
+            "    with transaction.atomic():",
+            "  nothing_left: 1 left, such as <Alert: Alert object (1)>",
+        ],
+        consecutive=True,
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "step 3/8: crash before notify.sms.send",
+            "  at notify?digest.py:*, in send_digest_naive",
+            '    sms.send(subscriber.phone, f"Your summary for {day}")',
+            "  at_most_once notify.sms.send: called 2 times with key '+256700000001'",
+        ],
+        consecutive=True,
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "powercut: 3 of 9 crash points failed",
+            "",
+            "step 2/9: crash after notify.sms.send (result lost)",
+        ],
+        consecutive=True,
+    )
+
+
 def test_scenario_writes_are_steps_and_setup_writes_are_not(example):
     example.makepyfile(
         test_writes="""

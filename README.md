@@ -81,7 +81,7 @@ timeout 1/1: POST https://provider.example/payouts timed out after reaching the 
   payout_is_recorded: executed ['loan-1'], recorded []
 ```
 
-Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point and timeout. Both versions are in [`example/`](https://github.com/byabasaija/pytest-powercut/tree/main/example).
+Recording the payout as pending before executing it, and reconciling pending payouts against the provider on restart, makes the same test pass at every crash point and timeout. Both versions are in [`example/`](https://github.com/byabasaija/pytest-powercut/tree/main/example). It also has two notification bugs and their fixes: an alert lost between a commit and its `on_commit` callback, and SMS messages sent again after a rollback.
 
 When a test fails, run it with `-v` to list every step, the failing ones marked, and with `--powercut-step N --pdb` to stop inside one crash point. See [Debugging a crash point](#debugging-a-crash-point).
 

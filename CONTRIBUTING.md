@@ -22,7 +22,7 @@ uv run ruff format .
 uv run mypy
 ```
 
-`pytest example/` has one failing test by design: it shows the bug powercut finds. `uv run pytest` checks that it fails as expected.
+`pytest example/` has failing tests by design: they show the bugs powercut finds. `uv run pytest` checks that they fail as expected.
 
 ## Pull requests
 
