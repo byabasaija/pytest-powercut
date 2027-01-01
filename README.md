@@ -4,6 +4,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/pytest-powercut)](https://pypi.org/project/pytest-powercut/)
 [![CI](https://github.com/byabasaija/pytest-powercut/actions/workflows/ci.yml/badge.svg)](https://github.com/byabasaija/pytest-powercut/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/pytest-powercut)](https://github.com/byabasaija/pytest-powercut/blob/main/LICENSE)
+[![Published on Django Packages](https://img.shields.io/badge/Published%20on-Django%20Packages-0c3c26)](https://djangopackages.org/packages/p/pytest-powercut/)
 
 **powercut crashes your code at every step in tests, and proves nothing is lost or done twice.**
 
